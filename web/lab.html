@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>缠图 2.0 · 数字货币研究台</title>
 <link rel="icon" href="icon.svg"><link rel="stylesheet" href="lab.css">
-<script src="chart.js" defer></script><script src="second.js" defer></script><script src="nested.js" defer></script><script src="lab.js" defer></script>
+<script src="chart.js" defer></script><script src="second.js" defer></script><script src="nested.js" defer></script><script src="adjacent.js" defer></script><script src="lab.js" defer></script>
 </head>
 <body>
 <header><div class="logo"><img width="32" src="icon.svg" alt="">缠图 <small>2.0</small></div>
@@ -14,7 +14,7 @@
 <div class="switch" id="symbols"><button data-code="BTCUSDT" class="selected">BTC</button><button data-code="ETHUSDT">ETH</button></div>
 <div class="switch" id="periods"></div>
 <select id="window" aria-label="最多加载的历史根数"><option value="1000">近 1,000 根</option><option value="5000" selected>近 5,000 根</option><option value="20000">近 20,000 根</option></select>
-<select id="mode" aria-label="行情来源"><option value="online">币安在线</option><option value="offline">本地缓存</option><option value="frozen">报告样本</option></select>
+<select id="mode" aria-label="行情来源"><option value="online">币安在线</option><option value="offline">本地缓存</option><option value="frozen">报告样本</option><option value="example">买卖图例</option></select>
 <button id="refresh" class="primary">刷新</button>
 </section>
 <div id="notice" role="status" hidden></div>
@@ -23,27 +23,29 @@
 <div class="quote"><h1 id="pair">BTC / USDT</h1><span class="chip">币安现货</span><strong id="price">—</strong><span id="change"></span><span id="connection" role="status">正在连接</span></div>
 <div class="strip"><div id="legend"></div></div>
 <div class="canvas"><canvas id="chart"></canvas><div id="tip"></div><div id="wait">正在读取已收盘行情…</div></div>
-<div class="foot"><select id="scope" aria-label="结构级别"><option value="0">笔级</option><option value="1">上一级</option><option value="2">上二级</option><option value="3">上三级</option></select>
+<div class="foot"><select id="scope" aria-label="结构级别"><option value="0">L0 笔级</option><option value="1" selected>L1 上一级</option><option value="2">L2 上二级</option><option value="3">L3 上三级</option></select>
 <select id="anchor" aria-label="信号位置"><option value="confirm">确认位置</option><option value="turn">极值位置</option></select>
 <label><input type="checkbox" id="z" checked>中枢</label><label><input type="checkbox" id="extra">类买卖点</label>
 <label><input type="checkbox" id="warn" checked>候选</label>
+<label id="lowerToggle"><input type="checkbox" id="lowerZones">次级中枢</label>
 <button id="home">回到最新</button><span id="range"></span></div>
 </section>
 <aside class="card">
-<div class="heading"><h2>结构联立</h2><select id="recursion" aria-label="递归口径"><option value="checked">校验下级中枢</option><option value="legacy">原版方向递归</option></select></div>
+<div class="heading"><h2>结构联立</h2><select id="recursion" aria-label="递归口径"><option value="canonical">三段中枢校验</option><option value="checked">旧版下级校验</option><option value="legacy">原版方向递归</option></select></div>
 <div id="levels"></div>
 <div class="heading"><h2>信号依据</h2><span id="status"></span></div>
 <div id="inspect" aria-live="polite"></div>
 </aside>
 </div>
 <section class="card bottom">
-<div class="tabs"><button class="selected" data-tab="types">二买分型</button><button data-tab="early">次级别背驰</button><button data-tab="second">二买研究</button><button data-tab="entry">入场时机</button><button data-tab="compare">策略对照</button><button data-tab="signals">买卖点</button><button data-tab="warnings">动力预警</button><button data-tab="centers">中枢演化</button><button data-tab="links">递归依据</button>
+<div class="tabs"><button class="selected" data-tab="adjacent">本级二买 · 次级一卖</button><button data-tab="centers">中枢演化</button><button data-tab="types">二买分型</button><button data-tab="early">次级别背驰</button><button data-tab="second">二买研究</button><button data-tab="entry">入场时机</button><button data-tab="compare">策略对照</button><button data-tab="signals">买卖点</button><button data-tab="warnings">动力预警</button><button data-tab="links">递归依据</button>
 <span id="coverage"></span></div>
 <div id="testControls" class="foot">
 <label>卖出条件 <select id="exit"><option value="all">任一严格卖点</option><option value="1">一卖</option><option value="2">二卖</option><option value="3">三卖</option><option value="reverse">顶部动力预警</option></select></label>
 <label>费用 <input type="number" id="fee" min="0" max="500" value="3"> bp</label>
 <label>滑点 <input type="number" id="slip" min="0" max="500" value="2"> bp</label>
 <button id="runTest" class="primary">重新计算</button><button id="download">导出结果</button>
+<button id="example" hidden>打开买卖图例</button><a id="pairReport" href="/adjacent-report.html" target="_blank" rel="noopener" style="color:#76ded0" hidden>全历史回测 ↗</a>
 <a id="nestedReport" href="/nested-report.html" target="_blank" rel="noopener" style="color:#76ded0" hidden>完整回测与同源递归 ↗</a>
 </div>
 <div class="foot" id="childTools" hidden><button id="subFetch" title="从币安公开接口补取回调期间的一分钟线">补取分钟行情</button><button id="showAlerts">查看全部提前提示</button><span id="nestedState"></span></div>
@@ -52,6 +54,8 @@
 <div class="scroll" id="trades"></div>
 </section>
 <details class="card"><summary>如何理解这些结果</summary>
+<p>本级二买只与紧邻下一级的正式一卖配对。以 L1 为本级时，L0 是次级。L0 采用锁定笔构造基础中枢，更高层每段必须包含已完成的下级中枢。首次反弹后首次回调守住一买，确认后下一开盘买入。此后只等次级上涨趋势的一卖确认，再于下一开盘卖出。图上信号可切换极值与确认位置。点击成交看买卖两端，点击中枢看前三段。</p>
+<p>实线框为已确认中枢，三个连续下级走势的共同价格区间由 ZD 和 ZG 界定。框内竖线分隔形成及后续延伸。离开待回试不扩大实框，虚线小框为可选的次级中枢。旧版研究报告可切换「旧版下级校验」复现。</p>
 <p>四类严格二买按反弹相对速度和首次回调深度划分。反弹每根相对涨幅不低于前一笔每根相对跌幅归为强，回吐不超过反弹的 50% 归为浅。每类独立按原始顶预警退出，点击类型看信号及成交。同根冲突会阻止入场。</p>
 <p>在 15 分钟、1 小时、4 小时采样中，次级别页按一分钟笔核对回调内部的三笔重叠和两次下探，分别观察临时底分型与已锁定端点。它们是提前候选，可能跌破一买低点。先行方案无可用提前信号时等正式二买。结构级别依赖实际走势，完整同源递归实验另见离线报告。</p>
 <p>「入场时机」比较严格二买确认后直接入场、确认收盘不高于二买极值与反弹高点的中点、允许等回落至中点。两种中点规则要求二买极值未再跌破，等待遇到顶预警或下一笔锁定即失效。按下一根真实开盘模拟成交，跳空高于中点仍计入结果。退出统一使用原始顶部预警。</p>

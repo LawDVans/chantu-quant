@@ -35,7 +35,11 @@ class Plot{
   };
   this.el.onpointerup=e=>{if(this.hits&&this.drag&&Math.abs(this.drag.x-e.clientX)<4){
     const hit=this.hits.find(b=>Math.abs(b.x-e.offsetX)<b.w/2+3&&Math.abs(b.y-e.offsetY)<14);
-    if(hit)selectEvent(hit.s)
+    if(hit)selectEvent(hit.s);
+    else if(this.zoneHits&&typeof inspectCenter==="function"){
+     const z=this.zoneHits.findLast(t=>e.offsetX>=t.x&&e.offsetX<=t.end&&e.offsetY>=t.y-4&&e.offsetY<=t.bottom+4);
+     if(z)inspectCenter(z.zone)
+    }
    }this.drag=null};
   this.el.onpointercancel=()=>this.drag=null;
   this.el.onpointerleave=()=>{this.cursor=null;this.paint()};
@@ -49,8 +53,8 @@ class Plot{
  jump(s){
   if(this.data.timeline){this.data.timeline=false;if(this.data.preview)this.data.preview.timeline=false;renderHeader()}
   this.target=s;this.cursor=null;
-  const start=s.from??s.i,finish=Math.max(s.at,s.zoneBox?.brokenAt??s.zoneBox?.end??0);
-  this.n=Math.min((this.data.preview||this.data).bars.length,Math.max(70,Math.min(200,this.n),finish-start+36));
+  const start=s.windowFrom??s.spanFrom??s.from??s.i,finish=s.spanTo??Math.max(s.at,s.zoneBox?.brokenAt??s.zoneBox?.end??0);
+  this.n=Math.min((this.data.preview||this.data).bars.length,Math.max(70,Math.min(200,this.n),finish-start+Math.max(36,Math.round((finish-start)*.16))));
   this.end=Math.min((this.data.preview||this.data).bars.length,finish+Math.round((this.n-finish+start)*.5));
   this.paint()
  }
@@ -60,7 +64,7 @@ class Plot{
   const [c,w,h]=fit(this.el),D=this.data?.preview||this.data;
   if(!D||w<50||h<50)return;
   if(D.timeline){drawIntraday(this,c,w,h,D);return}
-  this.hits=[];$("tip").textContent="";
+  this.hits=[];this.zoneHits=[];$("tip").textContent="";
   const bars=D.bars,N=bars.length;
   this.n=Math.min(this.n,N);this.end=limit(this.end,this.n,N);
   const a=this.end-this.n,b=this.end-1,arr=bars.slice(a,b+1),last=bars[b];
@@ -77,14 +81,26 @@ class Plot{
   }
   const scope=Number($("scope").value||0);
   c.save();c.beginPath();c.rect(left-3,0,right-left+4,bt+5);c.clip();
-  const zones=D.zones.filter(z=>z.level===scope&&z.i<=b);
+  const selected=this.target?.zoneBox;
+  const zones=D.zones.filter(z=>z.level===scope&&z.i<=b).map(z=>selected?.proof&&selected.level===z.level&&selected.i===z.i?selected:z);
+  if(overlays.zs&&this.showLower)for(const z of D.zones){
+   if(z.level!==scope-1||z.i>b||z.end<a)continue;
+   c.setLineDash([4,3]);c.strokeStyle="#90aaca95";c.lineWidth=1;
+   c.strokeRect(x(z.i),y(z.zg),x(z.end)-x(z.i),Math.max(1,y(z.zd)-y(z.zg)));c.setLineDash([]);
+  }
   if(overlays.zs)for(const z of zones){
-   const end=z.brokenAt==null?N-1:z.end;if(end<a)continue;
-   const col=[teal,blue,"#c299ff",gold][scope];
+   const end=z.proof?z.end:z.brokenAt==null?N-1:z.end;if(end<a)continue;
+   const col=z.proof?teal:[teal,blue,"#c299ff",gold][scope];
    const xx=x(z.i),ww=x(end)-xx,yy=y(z.zg),hh=y(z.zd)-yy;
-   c.fillStyle=col+"10";c.fillRect(xx,yy,ww,hh);c.strokeStyle=col+"88";c.lineWidth=1;c.strokeRect(xx,yy,ww,hh);
+   if(z.proof){
+    this.zoneHits.push({x:xx,end:x(end),y:yy,bottom:yy+hh,zone:z});
+    c.fillStyle=col+"16";c.fillRect(xx,yy,x(z.baseEnd)-xx,hh);
+    if(z.baseEnd<end)line(c,x(z.baseEnd),yy,x(z.baseEnd),yy+hh,col+"a8",1,[3,3]);
+   }
+   c.fillStyle=col+"10";c.fillRect(xx,yy,ww,hh);c.strokeStyle=col+(z.proof?"dc":"88");c.lineWidth=z.proof?1.5:1;c.strokeRect(xx,yy,ww,Math.max(1,hh));
    line(c,xx,yy+hh/2,xx+ww,yy+hh/2,col+"55",1,[4,5]);
-   if(ww>85){label(c,"ZG "+fmt(z.zg),Math.max(left,xx)+4,yy-9,col);if(hh>23)label(c,"ZD "+fmt(z.zd),Math.max(left,xx)+4,yy+hh+10,col)}
+   if(Math.min(right,x(end))-Math.max(left,xx)>85&&!this.pair){
+    label(c,"ZG "+fmt(z.zg),Math.max(left,xx)+4,yy-9,col);if(hh>23)label(c,"ZD "+fmt(z.zd),Math.max(left,xx)+4,yy+hh+10,col)}
   }
   const width=Math.max(1,Math.min(36,Math.floor(step*.68)));
   for(let i=a;i<=b;i++){
@@ -96,11 +112,12 @@ class Plot{
   if(overlays.fx)for(const f of D.fx){if(f.i<a||f.i>b)continue;
    label(c,f.d>0?"▾":"▴",x(f.i),y(f.p)-f.d*8,f.d>0?dn:up,"center",13)}
   D.layers.forEach((pts,j)=>{
-   if(!overlays[["bi","seg","high","high"][j]])return;
+   if(this.pair?(j!==scope&&j!==scope-1):!overlays[["bi","seg","high","high"][j]])return;
    let col=[gold,blue,"#c699ff","#f3f4ff"][j];
    for(let i=1;i<pts.length;i++){
     const p=pts[i-1],q=pts[i];if(q.i<a||p.i>b||q.note==="递归断点")continue;
-    line(c,x(p.i),y(p.p),x(q.i),y(q.p),col,1.45+j*.68);
+    const secondary=this.pair&&j===scope-1;
+    line(c,x(p.i),y(p.p),x(q.i),y(q.p),secondary?col+"aa":col,secondary?1:1.45+j*.68);
    }
    if(overlays.tmp&&pts.length){
     const p=pts.at(-1),q=(j===0?D.tail:D.layers[j-1].slice(p.k+1).filter(v=>v.d!==p.d).reduce((best,v)=>!best||v.d*(v.p-best.p)>0?v:best,null));
@@ -114,7 +131,10 @@ class Plot{
   const group=new Map(),confirmation=$("anchor").value==="confirm";
   for(const s of [...D.signals,...(overlays.tmp?D.candidates:[])]){
    const position=confirmation?s.at:s.i;
-   if(s.level!==scope||position<a||position>b)continue;
+   if(position<a||position>b)continue;
+   if(this.pair){
+    if(!(s.level===scope&&s.kind==="2"&&s.side>0||s.level===scope-1&&s.kind==="1"&&s.side<0))continue;
+   }else if(s.level!==scope)continue;
    let show=s.kind==="Z"?overlays.zone:s.kind==="P"?overlays.div:s.kind.length===1&&"123".includes(s.kind)?overlays.bs:overlays.ext;
    if(!show&&s!==this.target)continue;
    const id=position+"/"+s.side;
@@ -129,7 +149,7 @@ class Plot{
   for(const ss of prioritized){
    const s=ss.includes(this.target)?this.target:ss[0],col=s.side>0?up:dn;
    const i=confirmation?s.at:s.i,py=y(confirmation?(s.side>0?bars[i].l:bars[i].h):s.price);
-   const t=(D.candidates.includes(s)?"? ":"")+[...new Set(ss.map(q=>q.label.replace("中枢","")))].join("·");
+   const t=this.pair?(s.side>0?"本级二买":"次级一卖"):(D.candidates.includes(s)?"? ":"")+[...new Set(ss.map(q=>q.label.replace("中枢","")))].join("·");
    const tw=t.length*12+12,xx=limit(x(i),left+tw/2,right-tw/2);
    const pos=[23,46,69,-23,-46].map(v=>py+s.side*v).find(v=>v>12&&v<bt-8&&!lanes.some(q=>Math.abs(xx-q.x)<(tw+q.w)/2+2&&Math.abs(v-q.y)<22));
    if(pos==null){box(c,x(i)-2,py-2,4,4,col);continue}
@@ -142,10 +162,18 @@ class Plot{
    if(s.zoneBox){
     const z=s.zoneBox;
     c.strokeStyle="#8cf3e2";c.lineWidth=2;c.strokeRect(x(z.i),y(z.zg),x(z.end)-x(z.i),y(z.zd)-y(z.zg))
+    if(z.proof)z.proof.forEach((part,k)=>{
+     const pts=D.layers[z.level],q=pts[z.start+k],r=pts[z.start+k+1];
+     line(c,x(q.i),y(q.p),x(r.i),y(r.p),"#fff2b8",2.6);
+     const mx=(x(q.i)+x(r.i))/2,my=(y(q.p)+y(r.p))/2;
+     box(c,mx-8,my-9,16,18,"#10202f","#fff2b8");
+     label(c,"ABC"[k],mx,my,"#fff2b8","center",12);
+    });
    }
    if(s.from!=null)line(c,x(s.from),y(s.p0),x(s.i),y(s.p1),"#ffffff",2.5);
    if(s.p1!=null)box(c,x(s.i)-4,y(s.p1)-4,8,8,"#ffffff");
-   const marks=[[s.i,s.zoneBox?"起点":s.from!=null?"终点":"极值"],[s.at,D.candidates.includes(s)?"观察":"确认"]];
+   const marks=s.spanTo!=null?[[s.at,"二买确认"]]:[[s.i,s.zoneBox?"起点":s.from!=null?"终点":"极值"],[s.at,D.candidates.includes(s)?"观察":"确认"]];
+   if(s.pairSale)marks.push([s.pairSale.at,"一卖确认"]);
    if(s.from!=null)marks.unshift([s.from,"起点"]);
    let lastX=-100;
    for(const [i,str] of marks)if(i>=a&&i<=b){line(c,x(i),top,x(i),bt,"#e7eef6aa",1,[4,5]);label(c,str,x(i),x(i)-lastX<32?25:9,"#f2f4f9","center");lastX=x(i)}

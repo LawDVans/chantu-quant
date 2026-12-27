@@ -3,6 +3,7 @@ from dataclasses import asdict, replace
 from bisect import bisect_right
 from engine import describe, fractals, interval, macd, overlap3
 from core.dynamics import changes, compare
+from core import centers
 
 RESET="递归断点"
 
@@ -17,13 +18,18 @@ def holds(bars,start,end,side,level):
 
 class Layer:
     """Consume immutable endpoints in confirmation order. Each break emits one event."""
-    def __init__(self,level,bars,osc,*,require_center=False):
+    def __init__(self,level,bars,osc,*,require_center=False,canonical=False,lower=None):
         self.level,self.bars,self.osc = level,bars,osc
         self.points,self.zones,self.events,self.signals,self.divs = [],[],[],[],[]
         self.up,self.mark,self.start = [],{},0
         self.z = None
         self.direction = 0
-        self.require_center=require_center
+        self.canonical=canonical
+        self.lower=lower
+        self.ranges=[]
+        self.require_center=require_center or canonical
+        if canonical and level and (lower is None or lower.level+1!=level or not lower.canonical):
+            raise ValueError("严格递归需要相邻的次级结构")
         self.promotions=[]
         self.chain=0
         self.first_zone=0
@@ -31,6 +37,13 @@ class Layer:
     def transition(self,p,action,direction=0):
         self.events.append(dict(at=p.at,i=p.i,level=self.level,action=action,
                                 zone=self.z['i'],direction=direction,trend=self.z['trend']))
+        if self.canonical:
+            self.events[-1].update({k:self.z[k] for k in ("end","zd","zg","gg","dd","n")})
+
+    def triple(self,start):
+        if self.canonical:
+            return centers.overlap(self.ranges,start)
+        return overlap3(self.points,start)
 
     def promote(self,side,p):
         # A turn at this level is final only on a change in confirmed exit direction.
@@ -61,7 +74,7 @@ class Layer:
             source="已有中枢" if children else "无完整中枢"
             if self.require_center and not children:
                 for a in range(start,k-2):
-                    zd,zg=overlap3(self.points,a)
+                    zd,zg=self.triple(a)
                     if zd<=zg:
                         last=self.points[a+3]
                         children.append(dict(i=self.points[a].i,at=last.at,end=last.i,zd=zd,zg=zg))
@@ -100,11 +113,17 @@ class Layer:
             self.z=None
             self.direction=0
             self.mark.clear()
+            if j and self.canonical:
+                self.ranges.append(None)
             self.points.append(p)
             return
         evidence=self.context(p)
         self.points.append(p)
         pts=self.points
+        if self.canonical and j:
+            if p.at<=pts[j-1].at or p.i<=pts[j-1].i or p.d==pts[j-1].d:
+                raise ValueError("走势须按确认顺序交替且不可跨断点")
+            self.ranges.append(centers.limits(pts,j-1,self.lower))
         side=-p.d
         def emit(kind,reason,force=None):
             target=self.z or (self.zones[-1] if self.zones else None)
@@ -112,15 +131,19 @@ class Layer:
                       label=describe(kind,side),reason=reason,force=force,
                       zone=[target["zd"],target["zg"]] if target else None)
             item["pass"]=True
+            if self.canonical and target:
+                item.update(zoneStart=target["i"],zoneAt=target["at"])
             self.signals.append(item)
             self.mark.setdefault(j,set()).add(kind)
 
         if self.z is None and j>=self.start+3:
-            zd,zg=overlap3(pts,j-3)
+            zd,zg=self.triple(j-3)
             if zd<=zg:
                 outer=[v.p for v in pts[j-3:j+1]]
                 z=dict(start=j-3,i=pts[j-3].i,end=p.i,at=p.at,zd=zd,zg=zg,gg=max(outer),
                        dd=min(outer),state="形成",trend=0,level=self.level,mid=[],n=3)
+                if self.canonical:
+                    centers.initialize(z,pts,self.ranges)
                 if len(self.zones)>self.first_zone:
                     old=self.zones[-1]
                     z['trend']=1 if z['dd']>old['gg'] else -1 if z['gg']<old['dd'] else 0
@@ -130,17 +153,25 @@ class Layer:
                 self.transition(p,z["state"])
         z=self.z
         if z and j>z["start"]+3:
-            lo,hi=interval(pts,j-1)
+            lo,hi=self.ranges[j-1] if self.canonical else interval(pts,j-1)
             above=p.d<0 and lo>=z['zg'] and hi>z['zg']
             below=p.d>0 and hi<=z['zd'] and lo<z['zd']
-            z['n']=j-z['start']
+            if not self.canonical:
+                z['n']=j-z['start']
             if above or below:
                 boundary=z["zg"] if above else z["zd"]
                 if holds(self.bars,pts[j-1].i+1,p.at,side,boundary):
                     emit("3","向上离开后首次回试守住中枢上沿" if above else "向下离开后首次回抽受阻于中枢下沿")
-                z.update(state="上破" if above else "下破",end=p.i,brokenAt=p.at)
-                inside=pts[z["start"]:j-1]
-                z.update(gg=max(q.p for q in inside),dd=min(q.p for q in inside))
+            # A boundary touch can hold a third point but is still a nonempty
+            # intersection with the original closed center interval.
+            if (above or below) and (not self.canonical or lo>z["zg"] or hi<z["zd"]):
+                z.update(state="上破" if above else "下破",brokenAt=p.at)
+                if self.canonical:
+                    z.update(departure=pts[j-1].i,retest=p.i,pending=None)
+                else:
+                    z["end"]=p.i
+                    inside=pts[z["start"]:j-1]
+                    z.update(gg=max(q.p for q in inside),dd=min(q.p for q in inside))
                 self.transition(p,z["state"],side)
                 self.promote(side,p)
                 self.start,self.z=j-1,None
@@ -157,8 +188,11 @@ class Layer:
                         emit("P","中枢震荡中的同向动力衰减",evidence)
                         if evidence["beyond"]:
                             emit("L1","创新极值且推进减弱，尚未满足趋势条件",evidence)
-                z["mid"].append([p.i,(lo+hi)/2])
-                z.update(end=p.i,gg=max(z['gg'],p.p),dd=min(z['dd'],p.p))
+                if self.canonical:
+                    centers.extend(z,pts,self.ranges,j)
+                else:
+                    z["mid"].append([p.i,(lo+hi)/2])
+                    z.update(end=p.i,gg=max(z['gg'],p.p),dd=min(z['dd'],p.p))
                 z["state"]="向上离开待回试" if p.p>z["zg"] else "向下离开待回试" if p.p<z["zd"] else "延伸"
                 if z['trend'] and len(self.zones)>1:
                     old=self.zones[-2]
@@ -173,6 +207,8 @@ class Layer:
             self.signals[-1]["retest"]=dict(first=first.i,anchor=first.p,bounce=bounce.i,
                 high=bounce.p,extreme=(min(b.l for b in self.bars[first.i+1:p.at+1]) if side>0
                                       else max(b.h for b in self.bars[first.i+1:p.at+1])))
+            if self.canonical:
+                self.signals[-1]["retest"].update(firstAt=first.at,bounceAt=bounce.at)
         if j>=self.chain+3 and side*(p.p-pts[j-2].p)>0:
             a,b=interval(pts,j-3)
             c,d=interval(pts,j-1)
@@ -198,12 +234,12 @@ def align(layers):
             s["jointAt"]=pivot_times[k] if s["joint"] else None
 
 
-def analyze(bars,*,require_center=False):
+def analyze(bars,*,require_center=False,canonical=False):
     if len(bars)<2:
         raise ValueError("缺少可分析的 K 线")
     merged,fx=fractals(bars)
     osc=macd(bars)
-    base=Layer(0,bars,osc,require_center=require_center)
+    base=Layer(0,bars,osc,require_center=require_center,canonical=canonical)
     warnings=[]
     decisions=[]
     pending=tip=None
@@ -240,7 +276,7 @@ def analyze(bars,*,require_center=False):
                 break
     levels=[base]
     for n in range(1,4):
-        layer=Layer(n,bars,osc,require_center=require_center)
+        layer=Layer(n,bars,osc,require_center=require_center,canonical=canonical,lower=levels[-1])
         for p in levels[-1].up:
             layer.feed(p)
         levels.append(layer)

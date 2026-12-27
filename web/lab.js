@@ -1,7 +1,7 @@
 "use strict";
 const plot=new Plot(), names=["笔级","上一级","上二级","上三级"];
 const periods={"1m":"1分","3m":"3分","5m":"5分","15m":"15分","30m":"30分","60m":"1时","2h":"2时","4h":"4时","1d":"日","1w":"周","1mo":"月","3mo":"季","1y":"年"};
-let D=null, symbol="BTCUSDT",period="60m",tab="types",generation=0,stream,timer,reconnect,lastPush=0;
+let D=null, symbol="BTCUSDT",period="60m",tab="adjacent",generation=0,stream,timer,reconnect,lastPush=0;
 const scope=()=>Number($("scope").value);
 const stamp=i=>D.meta.closedAt[i]?.slice(0,16)??"待确认";
 const openTime=i=>D.bars[i]?.t.slice(0,16)??"等待下一根";
@@ -9,7 +9,8 @@ const ratio=x=>x==null?"—":'<span class="'+color(x)+'">'+pct(x)+'</span>';
 const win=x=>x==null?"—":fmt(x*100,1)+"%";
 const side=s=>'<b class="'+(s.side>0?"up":"dn")+'">'+s.label+'</b>';
 const settings=()=>({symbol,period,n:Number($("window").value),offline:$("mode").value==="offline",frozen:$("mode").value==="frozen",
- fee:Number($("fee").value),slip:Number($("slip").value),exit:$("exit").value,checked:$("recursion").value==="checked"});
+ fee:Number($("fee").value),slip:Number($("slip").value),exit:$("exit").value,checked:$("recursion").value!=="legacy",
+ canonical:$("recursion").value==="canonical",example:$("mode").value==="example"});
 async function request(route,body){
  const response=await fetch("/api/lab"+route,{method:"POST",headers:{"Content-Type":"application/json","X-Chan":"1"},body:JSON.stringify(body)});
  const result=await response.json();
@@ -37,7 +38,7 @@ function stop(){
 }
 function watch(id){
  const m=D.meta;
- if(m.offline||!m.live){connection(m.frozen?"报告样本 · 已固定":"本地缓存 · 已收盘");return}
+ if(m.offline||!m.live){connection(m.example?"买卖图例 · 历史":m.frozen?"报告样本 · 已固定":"本地缓存 · 已收盘");return}
  let polling=false,backoff=2000;
  lastPush=0;
  const long=["3mo","1y"].includes(m.period);
@@ -71,7 +72,7 @@ function watch(id){
 }
 function inspector(s){
  $("status").textContent=s?(s.status||names[s.level]):"";
- if(!s){$("inspect").innerHTML='<p>当前结构层暂无正式买卖点。可切换到笔级或加载更长历史。</p>';return}
+ if(!s){$("inspect").innerHTML=plot.pair?'<p>当前范围没有本级二买。可点击下方「打开买卖图例」，核对完整交易。</p>':'<p>当前结构层暂无正式买卖点。可切换到笔级或加载更长历史。</p>';return}
  const f=s.force, r=f?.ratios;
  const list=[["极值所在 K 线",openTime(s.i)],[s.status?"首次预警":"收盘确认",stamp(s.at)],
   ["下一根开盘",openTime(s.at+1)]];
@@ -83,20 +84,25 @@ function inspector(s){
  $("inspect").innerHTML="<h2>"+side(s)+" · "+fmt(s.price)+"</h2><p>"+s.reason+"</p><dl>"+list.map(([k,v])=>"<dt>"+k+"</dt><dd>"+v+"</dd>").join("")+"</dl>";
 }
 function selectEvent(s){
- if(scope()!==s.level){$("scope").value=s.level;showLayer(false)}
+ if(scope()!==s.level&&!(plot.pair&&scope()===s.level+1)){$("scope").value=s.level;showLayer(false)}
  inspector(s);plot.jump(s);
 }
 function showLayer(reset=true){
  if(!D)return;
  const n=scope();
+ plot.pair=tab==="adjacent"&&D.canonical&&n>0;
+ plot.showLower=$("lowerZones").checked&&n>0&&D.canonical;
+ $("lowerToggle").hidden=!n||!D.canonical;
  overlays.bi=n===0||n===1;overlays.seg=n===1;overlays.high=n>=2;
  overlays.ext=$("extra").checked;overlays.zs=$("z").checked;overlays.tmp=$("warn").checked;
  $("levels").innerHTML=names.map((name,i)=>{
   const zz=D.zones.filter(z=>z.level===i),z=zz.at(-1);
   const count=Math.max(0,D.layers[i].length-1-D.layers[i].filter(p=>p.note==="递归断点").length);
-  return '<button class="level '+(n===i?'selected':'')+'" data-index="'+i+'"><b>'+name+'</b><span>'+count+' 段 · '+zz.length+' 中枢</span><span>'+(z?.state||'形成中')+'</span></button>';
+  const role=plot.pair&&i===n?"本级":plot.pair&&i===n-1?"次级":name;
+  return '<button class="level '+(n===i?'selected':'')+'" data-index="'+i+'"><b>L'+i+' '+role+'</b><span>'+count+' 段 · '+zz.length+' 中枢</span><span>'+(z?.state||'形成中')+'</span></button>';
  }).join("");
  if(reset){plot.target=null;inspector((["types","early","second"].includes(tab)&&D.signals.findLast(s=>s.level===n&&s.kind==="2"&&s.side>0))||D.signals.findLast(s=>s.level===n&&["1","2","3"].includes(s.kind)))}
+ if(reset&&plot.pair)inspector(D.signals.findLast(s=>s.level===n&&s.side>0&&s.kind==="2"));
  plot.paint();renderRows();
 }
 function table(target,columns,rows,values,click){
@@ -120,12 +126,16 @@ function tradeList(row){
 }
 function renderRows(){
  if(!D)return;
- $("trades").innerHTML="";$("testControls").hidden=!["types","early","second","compare","entry"].includes(tab);
+ $("trades").innerHTML="";$("testControls").hidden=!["adjacent","types","early","second","compare","entry"].includes(tab);
+ $("pairReport").hidden=tab!=="adjacent"||!D.hasPairReport;
+ $("example").hidden=tab!=="adjacent";
  $("childTools").hidden=tab!=="early";
  $("nestedReport").hidden=!D.hasNestedReport||!["types","early"].includes(tab);
  $("exit").parentElement.hidden=tab!=="compare";
  $("contrast").innerHTML="";
  const n=scope(),w=D.warningStats;
+ if(tab==="adjacent"){renderAdjacent(n);return}
+ if(tab==="centers"&&D.canonical){renderCenters(n);return}
  if(tab==="types"||tab==="early"){renderNested(tab);return}
  if(tab==="second"){renderSecond();return}
  if(tab==="entry"){renderEntry();return}
@@ -166,6 +176,10 @@ async function load(append=false,subFetch=false){
   const m=D.meta;
   if(m.live)preview(m.live.bar);else ticker(D.bars.at(-1).c,false);
   plot.load(D,!append);showLayer();
+  if(m.example&&plot.pair&&!append&&D.adjacent[scope()-1].trades.length)showPair(D.adjacent[scope()-1].trades[0],false);
+  if(m.example&&tab==="centers"&&!append&&D.canonical){
+   const z=D.zones.filter(z=>z.level===scope()).at(-2);if(z)inspectCenter(z,false)
+  }
   $("coverage").textContent=periods[m.period]+" · "+D.bars.length.toLocaleString()+" 根已收盘 · "+openTime(0)+" 至 "+stamp(D.bars.length-1);
   $("revision").textContent="样本 "+D.revision;
   if(m.gap)announce("历史行情存在时间缺口，已截取 "+m.gap+" 起的连续区间。");
@@ -181,9 +195,10 @@ async function load(append=false,subFetch=false){
 }
 $("periods").innerHTML=Object.entries(periods).map(([k,v])=>'<button data-p="'+k+'">'+v+'</button>').join("");
 function refresh(){
- const fixed=$("mode").value==="frozen";
- $("window").disabled=fixed;
- for(const b of $("periods").children)b.disabled=fixed&&!["15m","60m","4h","1d"].includes(b.dataset.p);
+ const fixed=$("mode").value==="frozen",example=$("mode").value==="example";
+ if(example)period="1m";
+ $("window").disabled=fixed||example;
+ for(const b of $("periods").children)b.disabled=example?b.dataset.p!=="1m":fixed&&!["15m","60m","4h","1d"].includes(b.dataset.p);
  if(fixed&&$("periods").querySelector('[data-p="'+period+'"]').disabled)period="4h";
  mark("periods","p",period);mark("symbols","code",symbol);load();
 }
@@ -192,19 +207,23 @@ $("symbols").onclick=e=>{if(e.target.dataset.code){symbol=e.target.dataset.code;
 $("levels").onclick=e=>{const btn=e.target.closest("button");if(btn){$("scope").value=btn.dataset.index;showLayer()}};
 document.querySelector(".tabs").onclick=e=>{if(e.target.dataset.tab){tab=e.target.dataset.tab;
  for(const b of document.querySelectorAll("[data-tab]"))b.classList.toggle("selected",b.dataset.tab===tab);
- renderRows()}};
+ if(tab==="adjacent"&&!scope())$("scope").value=1;
+ if(["types","early","second","entry","compare","warnings"].includes(tab))$("scope").value=0;
+ showLayer()}};
+$("example").onclick=()=>{$("mode").value="example";$("scope").value=1;$("recursion").value="canonical";refresh()};
 $("refresh").onclick=refresh;$("window").onchange=refresh;$("mode").onchange=refresh;$("recursion").onchange=refresh;
 $("runTest").onclick=refresh;
 $("subFetch").onclick=()=>load(false,true);
 $("showAlerts").onclick=()=>{if(D?.nested?.available)nestedAlerts()};
 $("scope").onchange=()=>showLayer();
-for(const k of ["anchor","extra","z","warn"])$(k).onchange=()=>showLayer(false);
+for(const k of ["anchor","extra","z","warn","lowerZones"])$(k).onchange=()=>showLayer(false);
 $("home").onclick=()=>plot.reset();
 $("download").onclick=()=>{
  if(!D)return;
  const m=D.meta;
  const result={symbol:m.symbol,period:m.period,first:openTime(0),end:stamp(D.bars.length-1),timezone:"UTC+8",revision:D.revision,settings:D.options,warningStats:D.warningStats,strategies:D.strategies};
  result.second=D.second;result.promotions=D.promotions;result.entry=D.entry;result.nested=D.nested;
+ result.adjacent=D.adjacent;result.centers=D.zones;
  const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:"application/json"}));
  const a=document.createElement("a");a.href=url;a.download=[m.symbol,m.period,D.revision].join("-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
@@ -215,6 +234,10 @@ if(q.get("symbol")==="ETHUSDT")symbol="ETHUSDT";
 if(Object.hasOwn(periods,q.get("period")))period=q.get("period");
 if(q.has("offline"))$("mode").value="offline";
 if(q.has("frozen"))$("mode").value="frozen";
+if(q.has("example"))$("mode").value="example";
+if(q.has("types"))document.querySelector('[data-tab="types"]').click();
+if(q.has("centers"))document.querySelector('[data-tab="centers"]').click();
+if(q.has("checked"))$("recursion").value="checked";
 if(q.get("exit")==="reverse"){$("exit").value="reverse";document.querySelector('[data-tab="compare"]').click()}
 if(q.has("legacy"))$("recursion").value="legacy";
 if(q.has("entry"))document.querySelector('[data-tab="entry"]').click();

@@ -11,6 +11,26 @@ from strategies.compare import experiments, warning_summary
 from strategies.second import compare_exits
 from strategies.entry import screen
 from strategies.nested import study as nested_study
+from strategies.adjacent import strategies as adjacent
+from market.archive import read,stamp
+
+
+def pair_example(code):
+    """Prefix from the same month archives, with identical initialization as the full study."""
+    check(code,"1m")
+    bars,closed=[],[]
+    previous=None
+    for month in ("2019-01","2019-02"):
+        for t,last,o,h,l,c,v in read(code,month,"1m"):
+            if last!=t+59999 or previous is not None and previous+60000!=t:
+                raise ValueError("图例行情不连续")
+            previous=t
+            bars.append(Bar(stamp(t),o,h,l,c,v))
+            closed.append(stamp(last+1))
+            if len(bars)==46000:
+                return bars,dict(symbol=code,period="1m",wire="1m",offline=True,example=True,
+                                 first=1546300800000,live=None,gap=None,closedAt=closed)
+    raise ValueError("缺少买卖图例行情")
 
 
 def frozen(code,period):
@@ -35,18 +55,24 @@ def frozen(code,period):
 
 def run(body):
     code,period=body.get("symbol","BTCUSDT"),body.get("period","60m")
-    if body.get("frozen"):
+    if body.get("example"):
+        period="1m"
+        bars,meta=pair_example(code)
+    elif body.get("frozen"):
         bars,meta=frozen(code,period)
     else:
         bars,meta=snapshot(code,period,int(body.get("n",5000)),int(body.get("first",0)),bool(body.get("offline")))
     checked=bool(body.get("checked",True))
-    data=analyze(bars,require_center=checked)
+    canonical=checked and bool(body.get("canonical",True))
+    data=analyze(bars,require_center=checked,canonical=canonical)
     fee,slip,rule=float(body.get("fee",3)),float(body.get("slip",2)),body.get("exit","all")
     nested=None
     if meta.get("closedAt"):
         nested=nested_study(data,code,period,meta["closedAt"][-1],fee,slip,
                             online=body.get("subFetch") is True and not body.get("offline"))
-    rev=sha256(repr((meta["symbol"],meta["period"],bars,fee,slip,rule,checked,nested)).encode()).hexdigest()[:12]
+    pairs=adjacent(data,fee,slip) if canonical else []
+    rev=sha256(repr((meta["symbol"],meta["period"],bars,fee,slip,rule,checked,canonical,nested,pairs)).encode()).hexdigest()[:12]
     return dict(**data,meta=meta,revision=rev,warningStats=warning_summary(data),checked=checked,nested=nested,
+                canonical=canonical,adjacent=pairs,
                 second=compare_exits(data,fee,slip),entry=screen(data,fee,slip),
                 strategies=experiments(data,fee,slip,rule),fee=fee,slip=slip,exit=rule)

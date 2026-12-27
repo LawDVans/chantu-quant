@@ -28,6 +28,7 @@ from research import backtest
 
 STATIC=feeds.BASE/"web"
 NESTED_REPORT=feeds.BASE/"交付"/"次级别二买研究"/"次级别与二买类型.html"
+PAIR_REPORT=feeds.BASE/"交付"/"本级二买次级一卖"/"本级二买次级一卖.html"
 data_lock=threading.Lock()
 
 
@@ -210,7 +211,7 @@ def message(exc):
 
 def dispatch(route,body):
     if route=="/api/lab":
-        return dict(lab.run(body),hasNestedReport=NESTED_REPORT.is_file())
+        return dict(lab.run(body),hasNestedReport=NESTED_REPORT.is_file(),hasPairReport=PAIR_REPORT.is_file())
     if route=="/api/lab/quote":
         _,meta=binance.snapshot(body["symbol"],body["period"],1000)
         return meta["live"]
@@ -318,6 +319,10 @@ class Handler(BaseHTTPRequestHandler):
         types["/bitget.js"]="text/javascript"
         types["/second.js"]="text/javascript"
         types["/nested.js"]="text/javascript"
+        types["/adjacent.js"]="text/javascript"
+        if path=="/adjacent-report.html" and self.valid() and PAIR_REPORT.is_file():
+            self.send_body(PAIR_REPORT.read_bytes(),"text/html; charset=utf-8")
+            return
         if path=="/nested-report.html" and self.valid() and NESTED_REPORT.is_file():
             self.send_body(NESTED_REPORT.read_bytes(),"text/html; charset=utf-8")
             return
