@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>缠图 2.0 · 数字货币研究台</title>
 <link rel="icon" href="icon.svg"><link rel="stylesheet" href="lab.css">
-<script src="chart.js" defer></script><script src="lab.js" defer></script>
+<script src="chart.js" defer></script><script src="second.js" defer></script><script src="lab.js" defer></script>
 </head>
 <body>
 <header><div class="logo"><img width="32" src="icon.svg" alt="">缠图 <small>2.0</small></div>
@@ -30,14 +30,14 @@
 <button id="home">回到最新</button><span id="range"></span></div>
 </section>
 <aside class="card">
-<div class="heading"><h2>结构联立</h2><span>依走势递归</span></div>
+<div class="heading"><h2>结构联立</h2><select id="recursion" aria-label="递归口径"><option value="checked">校验下级中枢</option><option value="legacy">原版方向递归</option></select></div>
 <div id="levels"></div>
 <div class="heading"><h2>信号依据</h2><span id="status"></span></div>
 <div id="inspect" aria-live="polite"></div>
 </aside>
 </div>
 <section class="card bottom">
-<div class="tabs"><button class="selected" data-tab="compare">策略对照</button><button data-tab="signals">买卖点</button><button data-tab="warnings">动力预警</button><button data-tab="centers">中枢演化</button>
+<div class="tabs"><button class="selected" data-tab="second">二买研究</button><button data-tab="compare">策略对照</button><button data-tab="signals">买卖点</button><button data-tab="warnings">动力预警</button><button data-tab="centers">中枢演化</button><button data-tab="links">递归依据</button>
 <span id="coverage"></span></div>
 <div id="testControls" class="foot">
 <label>卖出条件 <select id="exit"><option value="all">任一严格卖点</option><option value="1">一卖</option><option value="2">二卖</option><option value="3">三卖</option><option value="reverse">顶部动力预警</option></select></label>
@@ -45,10 +45,14 @@
 <label>滑点 <input type="number" id="slip" min="0" max="500" value="2"> bp</label>
 <button id="runTest" class="primary">重新计算</button><button id="download">导出结果</button>
 </div>
+<div id="contrast"></div>
 <div id="summary"></div><div class="scroll" id="results"></div>
 <div class="scroll" id="trades"></div>
 </section>
 <details class="card"><summary>如何理解这些结果</summary>
+<p>二买研究按笔级严格入场，对比相同退出条件下的三买。二买回调含影线不能低于一买，触发时若同时要求退出则优先退出，不开新仓。收复策略另等收盘价站上一买后反弹高点，若已破二买低点、出现正式卖点或下一端点已锁定则取消。上级过滤只排除已知向下的上级结构。表内每行独立计算。</p>
+<p>加强预警在原预警当根至后两根内，要求预警仍有效，反向幅度达到原推进幅度的三分之一，收盘越过前一根反向边界并有同方向实体。端点确认率分母为已结束的预警。确认率描述笔端点能否锁定，交易胜率另列。</p>
+<p>校验模式要求上级走势内部有完整下级中枢。原中枢跨界时，查找该段内相邻三段的重叠。无法找到则断开此处的递归，后续从新锚点继续。选择「原版方向递归」可复查第一版报告的上级过滤结果。</p>
 <p>结构从严格笔出发。三个相邻单元重叠形成中枢，离开后的反向回试守住边界才确认突破。突破方向切换锁定转折，连接这些转折再构建上一级。切换 K 线周期会改变观察样本。这里展示的是笔级实验模型。</p>
 <p>黄色为笔，蓝色和紫色为上级走势，虚线为尚未锁定的笔。图上的时间为 K 线开盘时间，右侧单列实际收盘确认时刻。双击图表复位，滚轮缩放，拖动平移。最后一根实时行情带浅色底纹，仅作预览。结构、指标与回测只使用已收盘数据。</p>
 <p>S01 用 MACD 面积衰减作对照，C01 用动力模型确认，S02 取趋势环境中出现的早期预警，包括后来撤销的预警。S05 至 S07 要求上级结构向上，S08 要求上一级最近锁定的端点也出现同向背驰。预警确认只表示笔的端点锁定。</p>

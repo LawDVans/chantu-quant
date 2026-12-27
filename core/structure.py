@@ -4,6 +4,8 @@ from bisect import bisect_right
 from engine import describe, fractals, interval, macd, overlap3
 from core.dynamics import changes, compare
 
+RESET="递归断点"
+
 
 def intact(side, low_or_high, pullback):
     return side*(pullback-low_or_high)>=0
@@ -15,12 +17,16 @@ def holds(bars,start,end,side,level):
 
 class Layer:
     """Consume immutable endpoints in confirmation order. Each break emits one event."""
-    def __init__(self,level,bars,osc):
+    def __init__(self,level,bars,osc,*,require_center=False):
         self.level,self.bars,self.osc = level,bars,osc
         self.points,self.zones,self.events,self.signals,self.divs = [],[],[],[],[]
         self.up,self.mark,self.start = [],{},0
         self.z = None
         self.direction = 0
+        self.require_center=require_center
+        self.promotions=[]
+        self.chain=0
+        self.first_zone=0
 
     def transition(self,p,action,direction=0):
         self.events.append(dict(at=p.at,i=p.i,level=self.level,action=action,
@@ -30,21 +36,48 @@ class Layer:
         # A turn at this level is final only on a change in confirmed exit direction.
         if side==self.direction:
             return
-        left = self.up[-1].k+1 if self.up else self.z['start']
+        linked=bool(self.up and self.direction)
+        left = self.up[-1].k+1 if linked else self.z['start']
         choices = [(j,self.points[j]) for j in range(left,len(self.points)-1)
                    if self.points[j].d==-side]
         if not choices:
             return
         k,vertex = min(choices,key=lambda pair:side*pair[1].p)
-        if self.up and (vertex.p-self.up[-1].p)*vertex.d<=0:
+        if linked and (vertex.p-self.up[-1].p)*vertex.d<=0:
             return
-        self.up.append(replace(vertex,at=p.at,k=k,note="反向离开并完成回试"))
+        cut=bool(self.up and not linked)
+        if linked:
+            # Keep the base triple's original indices, never the zone's later extension.
+            start=self.up[-1].k
+            children=[]
+            for z in reversed(self.zones):
+                if z["start"]<start:
+                    break
+                if z["start"]+3<=k and z["at"]<=p.at:
+                    children.append(dict(i=z['i'],at=z['at'],end=self.points[z["start"]+3].i,
+                                         zd=z["zd"],zg=z["zg"]))
+            # A global center can straddle the turn. Retest overlap *inside* the
+            # leg, without changing previously locked centers or the pivot.
+            source="已有中枢" if children else "无完整中枢"
+            if self.require_center and not children:
+                for a in range(start,k-2):
+                    zd,zg=overlap3(self.points,a)
+                    if zd<=zg:
+                        last=self.points[a+3]
+                        children.append(dict(i=self.points[a].i,at=last.at,end=last.i,zd=zd,zg=zg))
+                        source="内部三段重合"
+                        break
+            accepted=bool(children) or not self.require_center
+            self.promotions.append(dict(level=self.level+1,first=self.up[-1].i,i=vertex.i,
+                                        at=p.at,parts=k-start,children=children[::-1],accepted=accepted,source=source))
+            cut=not accepted
+        self.up.append(replace(vertex,at=p.at,k=k,note=RESET if cut else "反向离开并完成回试"))
         self.direction=side
 
     def context(self,p):
         """Compare same-direction entering and departing legs only."""
         z=self.z
-        if not z or z['start']==0 or len(self.points)<z['start']+4:
+        if not z or z['start']==self.chain or len(self.points)<z['start']+4:
             return None
         a,b=self.points[z['start']-1:z['start']+1]
         if p.d!=b.d or p.d*(p.p-(z['zg'] if p.d>0 else z['zd']))<=0:
@@ -55,6 +88,20 @@ class Layer:
 
     def feed(self,p):
         j=len(self.points)
+        if self.require_center and p.note==RESET:
+            # Keep the new anchor. A missing child center interrupts every
+            # higher-level chain, so no center or trade can straddle this gap.
+            if self.z:
+                self.z.update(state=RESET,brokenAt=p.at)
+            self.events.append(dict(at=p.at,i=p.i,level=self.level,action=RESET,zone=p.i,
+                                    direction=0,trend=0))
+            self.chain=self.start=j
+            self.first_zone=len(self.zones)
+            self.z=None
+            self.direction=0
+            self.mark.clear()
+            self.points.append(p)
+            return
         evidence=self.context(p)
         self.points.append(p)
         pts=self.points
@@ -74,7 +121,7 @@ class Layer:
                 outer=[v.p for v in pts[j-3:j+1]]
                 z=dict(start=j-3,i=pts[j-3].i,end=p.i,at=p.at,zd=zd,zg=zg,gg=max(outer),
                        dd=min(outer),state="形成",trend=0,level=self.level,mid=[],n=3)
-                if self.zones:
+                if len(self.zones)>self.first_zone:
                     old=self.zones[-1]
                     z['trend']=1 if z['dd']>old['gg'] else -1 if z['gg']<old['dd'] else 0
                     z['state']="同向新生" if z['trend'] else "波动区间重叠"
@@ -121,7 +168,11 @@ class Layer:
         if "1" in prev and intact(side,pts[j-2].p,p.p) and holds(
                 self.bars,pts[j-2].i+1,p.at,side,pts[j-2].p):
             emit("2","一类点后首次回试，含影线在内未越过一类点极值")
-        if j>=3 and side*(p.p-pts[j-2].p)>0:
+            first,bounce=pts[j-2:j]
+            self.signals[-1]["retest"]=dict(first=first.i,anchor=first.p,bounce=bounce.i,
+                high=bounce.p,extreme=(min(b.l for b in self.bars[first.i+1:p.at+1]) if side>0
+                                      else max(b.h for b in self.bars[first.i+1:p.at+1])))
+        if j>=self.chain+3 and side*(p.p-pts[j-2].p)>0:
             a,b=interval(pts,j-3)
             c,d=interval(pts,j-1)
             if max(a,c)<=min(b,d):
@@ -134,7 +185,7 @@ def align(layers):
     """Use only parent events already observed at the child's confirmation bar."""
     for lower,higher in zip(layers,layers[1:]):
         regime=[(e['at'],e['direction'] or e['trend']) for e in higher.events
-                if e['direction'] or e['action'] in ('形成','波动区间重叠','同向新生')]
+                if e['direction'] or e['action'] in ('形成','波动区间重叠','同向新生',RESET)]
         pivot_times=[p.at for p in higher.points]
         divs={v['at']:v['side'] for v in higher.divs}
         for s in lower.signals:
@@ -146,12 +197,12 @@ def align(layers):
             s["jointAt"]=pivot_times[k] if s["joint"] else None
 
 
-def analyze(bars):
+def analyze(bars,*,require_center=False):
     if len(bars)<2:
         raise ValueError("缺少可分析的 K 线")
     merged,fx=fractals(bars)
     osc=macd(bars)
-    base=Layer(0,bars,osc)
+    base=Layer(0,bars,osc,require_center=require_center)
     warnings=[]
     decisions=[]
     pending=tip=None
@@ -179,7 +230,7 @@ def analyze(bars):
             pending=dict(i=f.i,at=f.at,side=-f.d,price=f.p,status="观察",ended=None,
                          label="底预警" if f.d<0 else "顶预警",kind="W",level=0,
                          reason="同向动力减弱，反向推动达到前一段幅度的 12%",force=metric,
-                         trend=bool(comp and comp["trend"]))
+                         trend=bool(comp and comp["trend"]),swing=abs(f.p-base.points[-1].p))
             warnings.append(pending)
     if pending:
         for i in range(pending["at"]+1,len(bars)):
@@ -188,7 +239,7 @@ def analyze(bars):
                 break
     levels=[base]
     for n in range(1,4):
-        layer=Layer(n,bars,osc)
+        layer=Layer(n,bars,osc,require_center=require_center)
         for p in levels[-1].up:
             layer.feed(p)
         levels.append(layer)
@@ -198,6 +249,7 @@ def analyze(bars):
     return dict(bars=[asdict(b) for b in bars],count=len(merged),fx=[asdict(f) for f in fx],
                 macd=osc,layers=[[asdict(x) for x in L.points] for L in levels],
                 zones=gather("zones"),events=gather("events"),divs=gather("divs"),
+                promotions=[e for e in gather("promotions") if e["level"]<len(levels)],
                 signals=gather("signals"),warnings=warnings,reference=decisions,
                 candidates=[w for w in warnings if w["status"]=="观察"],
                 tail=asdict(tip) if tip else None)

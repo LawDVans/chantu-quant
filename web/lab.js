@@ -1,7 +1,7 @@
 "use strict";
 const plot=new Plot(), names=["笔级","上一级","上二级","上三级"];
 const periods={"1m":"1分","3m":"3分","5m":"5分","15m":"15分","30m":"30分","60m":"1时","2h":"2时","4h":"4时","1d":"日","1w":"周","1mo":"月","3mo":"季","1y":"年"};
-let D=null, symbol="BTCUSDT",period="60m",tab="compare",generation=0,stream,timer,reconnect,lastPush=0;
+let D=null, symbol="BTCUSDT",period="60m",tab="second",generation=0,stream,timer,reconnect,lastPush=0;
 const scope=()=>Number($("scope").value);
 const stamp=i=>D.meta.closedAt[i]?.slice(0,16)??"待确认";
 const openTime=i=>D.bars[i]?.t.slice(0,16)??"等待下一根";
@@ -9,7 +9,7 @@ const ratio=x=>x==null?"—":'<span class="'+color(x)+'">'+pct(x)+'</span>';
 const win=x=>x==null?"—":fmt(x*100,1)+"%";
 const side=s=>'<b class="'+(s.side>0?"up":"dn")+'">'+s.label+'</b>';
 const settings=()=>({symbol,period,n:Number($("window").value),offline:$("mode").value==="offline",frozen:$("mode").value==="frozen",
- fee:Number($("fee").value),slip:Number($("slip").value),exit:$("exit").value});
+ fee:Number($("fee").value),slip:Number($("slip").value),exit:$("exit").value,checked:$("recursion").value==="checked"});
 async function request(route,body){
  const response=await fetch("/api/lab"+route,{method:"POST",headers:{"Content-Type":"application/json","X-Chan":"1"},body:JSON.stringify(body)});
  const result=await response.json();
@@ -77,6 +77,7 @@ function inspector(s){
   ["下一根开盘",openTime(s.at+1)]];
  if(s.status)list.push(["预警结果",s.ended==null?"等待中":s.status+" · "+stamp(s.ended)]);
  if(s.zone)list.push(["关联中枢",s.zone.map(v=>fmt(v)).join(" – ")]);
+ if(s.retest)list.push(["一买 / 一卖极值",fmt(s.retest.anchor)],["首次反向极值",fmt(s.retest.high)],["含影线回试极值",fmt(s.retest.extreme)]);
  if(s.parent!=null)list.push(["当时上级方向",s.parent>0?"向上":s.parent<0?"向下":"未明确"]);
  if(f)list.push(["幅度比 / 速度比",fmt(r.move,2)+" / "+fmt(r.speed,2)],["效率比 / 量比",fmt(r.efficiency,2)+" / "+fmt(r.volume,2)],["MACD 面积比",fmt(r.macd,2)]);
  $("inspect").innerHTML="<h2>"+side(s)+" · "+fmt(s.price)+"</h2><p>"+s.reason+"</p><dl>"+list.map(([k,v])=>"<dt>"+k+"</dt><dd>"+v+"</dd>").join("")+"</dl>";
@@ -92,9 +93,10 @@ function showLayer(reset=true){
  overlays.ext=$("extra").checked;overlays.zs=$("z").checked;overlays.tmp=$("warn").checked;
  $("levels").innerHTML=names.map((name,i)=>{
   const zz=D.zones.filter(z=>z.level===i),z=zz.at(-1);
-  return '<button class="level '+(n===i?'selected':'')+'" data-index="'+i+'"><b>'+name+'</b><span>'+Math.max(0,D.layers[i].length-1)+' 段 · '+zz.length+' 中枢</span><span>'+(z?.state||'形成中')+'</span></button>';
+  const count=Math.max(0,D.layers[i].length-1-D.layers[i].filter(p=>p.note==="递归断点").length);
+  return '<button class="level '+(n===i?'selected':'')+'" data-index="'+i+'"><b>'+name+'</b><span>'+count+' 段 · '+zz.length+' 中枢</span><span>'+(z?.state||'形成中')+'</span></button>';
  }).join("");
- if(reset){plot.target=null;inspector(D.signals.findLast(s=>s.level===n&&["1","2","3"].includes(s.kind)))}
+ if(reset){plot.target=null;inspector((tab==="second"&&D.signals.findLast(s=>s.level===n&&s.kind==="2"&&s.side>0))||D.signals.findLast(s=>s.level===n&&["1","2","3"].includes(s.kind)))}
  plot.paint();renderRows();
 }
 function table(target,columns,rows,values,click){
@@ -103,7 +105,7 @@ function table(target,columns,rows,values,click){
  root.onclick=e=>{
   const tr=e.target.closest("tr[data-row]");if(!tr)return;
   root.querySelector(".active")?.classList.remove("active");tr.classList.add("active");
-  click(rows[Number(tr.dataset.row)]);
+  click(rows[Number(tr.dataset.row)],e.target);
  };
  root.onkeydown=e=>{if(e.key==="Enter")e.target.click()};
 }
@@ -118,8 +120,12 @@ function tradeList(row){
 }
 function renderRows(){
  if(!D)return;
- $("trades").innerHTML="";$("testControls").hidden=tab!=="compare";
+ $("trades").innerHTML="";$("testControls").hidden=!["second","compare"].includes(tab);
+ $("exit").parentElement.hidden=tab!=="compare";
+ $("contrast").innerHTML="";
  const n=scope(),w=D.warningStats;
+ if(tab==="second"){renderSecond();return}
+ if(tab==="links"){renderLinks();return}
  if(tab==="compare"){
   $("summary").textContent="笔级入场 · "+D.fee+" bp 费用 / "+D.slip+" bp 滑点 · 退出按"+$("exit").querySelector('[value="'+D.exit+'"]').textContent+" · 点击策略查看交易明细";
   table("results",["策略","触发次数","已平仓","胜率","累计净盈利率","平均每笔","期末状态"],D.strategies,
@@ -129,9 +135,11 @@ function renderRows(){
   table("results",["信号","极值价格","极值所在 K 线","收盘确认","下一根开盘","判断依据"],D.signals.filter(s=>s.level===n).reverse(),
    s=>[side(s),fmt(s.price),openTime(s.i),stamp(s.at),openTime(s.at+1),s.reason],selectEvent);
  }else if(tab==="warnings"){
+  showPrecision();
+  const upgrades=new Map(D.second.firm.map(w=>[w.source,w.at]));
   $("summary").textContent="笔级共 "+w.total+" 次 · 锁定端点 "+w.confirmed+" 次 · 撤销 "+w.cancelled+" 次 · 已结束预警撤销率 "+win(w.cancelledRate)+" · 确认平均提前 "+fmt(w.lead,1)+" 根";
-  table("results",["预警","极值","首次预警","结果","结果时间","趋势条件","反向推动"],[...D.warnings].reverse(),
-   s=>[side(s),fmt(s.price),stamp(s.at),s.status,s.ended==null?"—":stamp(s.ended),s.trend?"满足":"未满足",win(s.force.reverse)],selectEvent);
+  table("results",["预警","极值","首次预警","加强时刻","结果","结果时间","趋势条件","反向推动"],[...D.warnings].reverse(),
+   s=>[side(s),fmt(s.price),stamp(s.at),upgrades.has(s.at)?stamp(upgrades.get(s.at)):"—",s.status,s.ended==null?"—":stamp(s.ended),s.trend?"满足":"未满足",win(s.force.reverse)],selectEvent);
  }else{
   $("summary").textContent=names[n]+" · 按实际可见时间记录中枢的形成、延伸与离开";
   table("results",["结构事件","中枢起始","发生位置","收盘可见","趋势"],D.events.filter(e=>e.level===n).reverse(),
@@ -142,11 +150,13 @@ function renderRows(){
 async function load(append=false){
  const id=++generation;stop();announce();
  const opts=append?{...D.options,first:D.meta.first}:settings();
+ if(!append){$("contrast").innerHTML="";D=null}
  if(!append){$("wait").hidden=false;$("wait").textContent="正在读取币安现货数据…";$("inspect").textContent="";$("levels").textContent="";$("results").textContent="";$("summary").textContent="";$("trades").textContent="";$("coverage").textContent="";$("price").textContent="—";$("change").textContent="";$("revision").textContent="";$("pair").textContent=symbol.slice(0,3)+" / USDT"}
  connection("正在读取");$("download").disabled=true;
  try{
   const data=await request("",opts);
   if(id!==generation)return;
+  if(!data.second)throw new Error("旧服务尚未加载二买模块，请双击启动缠图2.0.cmd");
   D=data;D.options=opts;
   const m=D.meta;
   if(m.live)preview(m.live.bar);else ticker(D.bars.at(-1).c,false);
@@ -178,7 +188,7 @@ $("levels").onclick=e=>{const btn=e.target.closest("button");if(btn){$("scope").
 document.querySelector(".tabs").onclick=e=>{if(e.target.dataset.tab){tab=e.target.dataset.tab;
  for(const b of document.querySelectorAll("[data-tab]"))b.classList.toggle("selected",b.dataset.tab===tab);
  renderRows()}};
-$("refresh").onclick=refresh;$("window").onchange=refresh;$("mode").onchange=refresh;
+$("refresh").onclick=refresh;$("window").onchange=refresh;$("mode").onchange=refresh;$("recursion").onchange=refresh;
 $("runTest").onclick=refresh;
 $("scope").onchange=()=>showLayer();
 for(const k of ["anchor","extra","z","warn"])$(k).onchange=()=>showLayer(false);
@@ -187,6 +197,7 @@ $("download").onclick=()=>{
  if(!D)return;
  const m=D.meta;
  const result={symbol:m.symbol,period:m.period,first:openTime(0),end:stamp(D.bars.length-1),timezone:"UTC+8",revision:D.revision,settings:D.options,warningStats:D.warningStats,strategies:D.strategies};
+ result.second=D.second;result.promotions=D.promotions;
  const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:"application/json"}));
  const a=document.createElement("a");a.href=url;a.download=[m.symbol,m.period,D.revision].join("-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
@@ -197,5 +208,6 @@ if(q.get("symbol")==="ETHUSDT")symbol="ETHUSDT";
 if(Object.hasOwn(periods,q.get("period")))period=q.get("period");
 if(q.has("offline"))$("mode").value="offline";
 if(q.has("frozen"))$("mode").value="frozen";
-if(q.get("exit")==="reverse")$("exit").value="reverse";
+if(q.get("exit")==="reverse"){$("exit").value="reverse";document.querySelector('[data-tab="compare"]').click()}
+if(q.has("legacy"))$("recursion").value="legacy";
 refresh();

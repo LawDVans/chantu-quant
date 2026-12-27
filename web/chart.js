@@ -99,7 +99,7 @@ class Plot{
    if(!overlays[["bi","seg","high","high"][j]])return;
    let col=[gold,blue,"#c699ff","#f3f4ff"][j];
    for(let i=1;i<pts.length;i++){
-    const p=pts[i-1],q=pts[i];if(q.i<a||p.i>b)continue;
+    const p=pts[i-1],q=pts[i];if(q.i<a||p.i>b||q.note==="递归断点")continue;
     line(c,x(p.i),y(p.p),x(q.i),y(q.p),col,1.45+j*.68);
    }
    if(overlays.tmp&&pts.length){

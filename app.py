@@ -315,6 +315,7 @@ class Handler(BaseHTTPRequestHandler):
         types["/hours.js"]="text/javascript"
         types["/ashare.js"]="text/javascript"
         types["/bitget.js"]="text/javascript"
+        types["/second.js"]="text/javascript"
         types.update({"/lab.html":"text/html","/lab.js":"text/javascript","/lab.css":"text/css"})
         if path not in types or not self.valid():
             self.send_error(404)

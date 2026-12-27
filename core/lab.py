@@ -8,6 +8,7 @@ import feeds
 from engine import Bar
 from core.structure import analyze
 from strategies.compare import experiments, warning_summary
+from strategies.second import compare_exits
 
 
 def frozen(code,period):
@@ -36,8 +37,10 @@ def run(body):
         bars,meta=frozen(code,period)
     else:
         bars,meta=snapshot(code,period,int(body.get("n",5000)),int(body.get("first",0)),bool(body.get("offline")))
-    data=analyze(bars)
+    checked=bool(body.get("checked",True))
+    data=analyze(bars,require_center=checked)
     fee,slip,rule=float(body.get("fee",3)),float(body.get("slip",2)),body.get("exit","all")
-    rev=sha256(repr((meta["symbol"],meta["period"],bars,fee,slip,rule)).encode()).hexdigest()[:12]
-    return dict(**data,meta=meta,revision=rev,warningStats=warning_summary(data),
+    rev=sha256(repr((meta["symbol"],meta["period"],bars,fee,slip,rule,checked)).encode()).hexdigest()[:12]
+    return dict(**data,meta=meta,revision=rev,warningStats=warning_summary(data),checked=checked,
+                second=compare_exits(data,fee,slip),
                 strategies=experiments(data,fee,slip,rule),fee=fee,slip=slip,exit=rule)
