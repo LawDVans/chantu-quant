@@ -27,6 +27,7 @@ from market import binance
 from research import backtest
 
 STATIC=feeds.BASE/"web"
+NESTED_REPORT=feeds.BASE/"交付"/"次级别二买研究"/"次级别与二买类型.html"
 data_lock=threading.Lock()
 
 
@@ -209,7 +210,7 @@ def message(exc):
 
 def dispatch(route,body):
     if route=="/api/lab":
-        return lab.run(body)
+        return dict(lab.run(body),hasNestedReport=NESTED_REPORT.is_file())
     if route=="/api/lab/quote":
         _,meta=binance.snapshot(body["symbol"],body["period"],1000)
         return meta["live"]
@@ -316,6 +317,10 @@ class Handler(BaseHTTPRequestHandler):
         types["/ashare.js"]="text/javascript"
         types["/bitget.js"]="text/javascript"
         types["/second.js"]="text/javascript"
+        types["/nested.js"]="text/javascript"
+        if path=="/nested-report.html" and self.valid() and NESTED_REPORT.is_file():
+            self.send_body(NESTED_REPORT.read_bytes(),"text/html; charset=utf-8")
+            return
         types.update({"/lab.html":"text/html","/lab.js":"text/javascript","/lab.css":"text/css"})
         if path not in types or not self.valid():
             self.send_error(404)

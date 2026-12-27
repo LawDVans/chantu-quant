@@ -12,6 +12,8 @@ app.py ashare.py bitget.py check_feeds.py connectors.py engine.py feeds.py hithi
 core/dynamics.py core/lab.py core/structure.py market/binance.py market/archive.py strategies/compare.py strategies/second.py docs/算法说明.md docs/二买实验.md
 web/second.js studies/second.py studies/second_report.py tests/test_second.py
 strategies/entry.py studies/entry.py
+core/nested.py market/nested.py strategies/nested.py studies/nested_samples.py studies/nested_study.py
+studies/nested_report.py studies/recursive_second.py studies/verify_nested.py web/nested.js tests/test_nested.py docs/次级别背驰.md
 studies/crypto.py studies/crypto_report.py studies/verify_crypto.py
 web/app.js web/ashare.js web/bitget.js web/chart.js web/details.js web/hours.js web/icon.svg web/index.html web/intraday.js
 web/research.js web/style.css web/lab.html web/lab.css web/lab.js
@@ -27,7 +29,7 @@ def main():
     output=ROOT/"交付"
     output.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:
-        zipfile=Path(temp)/"缠图-2.0二买研究版.zip"
+        zipfile=Path(temp)/"缠图-2.0次级别研究版.zip"
         with ZipFile(zipfile,"w",compression=ZIP_DEFLATED) as z:
             for path in FILES:
                 z.write(ROOT/path,"ChanDesk/"+path)

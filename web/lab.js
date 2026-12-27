@@ -1,7 +1,7 @@
 "use strict";
 const plot=new Plot(), names=["笔级","上一级","上二级","上三级"];
 const periods={"1m":"1分","3m":"3分","5m":"5分","15m":"15分","30m":"30分","60m":"1时","2h":"2时","4h":"4时","1d":"日","1w":"周","1mo":"月","3mo":"季","1y":"年"};
-let D=null, symbol="BTCUSDT",period="60m",tab="second",generation=0,stream,timer,reconnect,lastPush=0;
+let D=null, symbol="BTCUSDT",period="60m",tab="types",generation=0,stream,timer,reconnect,lastPush=0;
 const scope=()=>Number($("scope").value);
 const stamp=i=>D.meta.closedAt[i]?.slice(0,16)??"待确认";
 const openTime=i=>D.bars[i]?.t.slice(0,16)??"等待下一根";
@@ -96,7 +96,7 @@ function showLayer(reset=true){
   const count=Math.max(0,D.layers[i].length-1-D.layers[i].filter(p=>p.note==="递归断点").length);
   return '<button class="level '+(n===i?'selected':'')+'" data-index="'+i+'"><b>'+name+'</b><span>'+count+' 段 · '+zz.length+' 中枢</span><span>'+(z?.state||'形成中')+'</span></button>';
  }).join("");
- if(reset){plot.target=null;inspector((tab==="second"&&D.signals.findLast(s=>s.level===n&&s.kind==="2"&&s.side>0))||D.signals.findLast(s=>s.level===n&&["1","2","3"].includes(s.kind)))}
+ if(reset){plot.target=null;inspector((["types","early","second"].includes(tab)&&D.signals.findLast(s=>s.level===n&&s.kind==="2"&&s.side>0))||D.signals.findLast(s=>s.level===n&&["1","2","3"].includes(s.kind)))}
  plot.paint();renderRows();
 }
 function table(target,columns,rows,values,click){
@@ -120,10 +120,13 @@ function tradeList(row){
 }
 function renderRows(){
  if(!D)return;
- $("trades").innerHTML="";$("testControls").hidden=!["second","compare","entry"].includes(tab);
+ $("trades").innerHTML="";$("testControls").hidden=!["types","early","second","compare","entry"].includes(tab);
+ $("childTools").hidden=tab!=="early";
+ $("nestedReport").hidden=!D.hasNestedReport||!["types","early"].includes(tab);
  $("exit").parentElement.hidden=tab!=="compare";
  $("contrast").innerHTML="";
  const n=scope(),w=D.warningStats;
+ if(tab==="types"||tab==="early"){renderNested(tab);return}
  if(tab==="second"){renderSecond();return}
  if(tab==="entry"){renderEntry();return}
  if(tab==="links"){renderLinks();return}
@@ -148,14 +151,15 @@ function renderRows(){
    e=>plot.jump({...e,i:e.zone,zoneBox:D.zones.find(z=>z.level===e.level&&z.i===e.zone)}));
  }
 }
-async function load(append=false){
+async function load(append=false,subFetch=false){
  const id=++generation;stop();announce();
  const opts=append?{...D.options,first:D.meta.first}:settings();
  if(!append){$("contrast").innerHTML="";D=null}
  if(!append){$("wait").hidden=false;$("wait").textContent="正在读取币安现货数据…";$("inspect").textContent="";$("levels").textContent="";$("results").textContent="";$("summary").textContent="";$("trades").textContent="";$("coverage").textContent="";$("price").textContent="—";$("change").textContent="";$("revision").textContent="";$("pair").textContent=symbol.slice(0,3)+" / USDT"}
  connection("正在读取");$("download").disabled=true;
  try{
-  const data=await request("",opts);
+  if(subFetch){$("wait").textContent="正在补取回调内部的一分钟行情…";$("childTools").hidden=true}
+  const data=await request("",{...opts,subFetch});
   if(id!==generation)return;
   if(!data.second)throw new Error("旧服务尚未加载二买模块，请双击启动缠图2.0.cmd");
   D=data;D.options=opts;
@@ -191,6 +195,8 @@ document.querySelector(".tabs").onclick=e=>{if(e.target.dataset.tab){tab=e.targe
  renderRows()}};
 $("refresh").onclick=refresh;$("window").onchange=refresh;$("mode").onchange=refresh;$("recursion").onchange=refresh;
 $("runTest").onclick=refresh;
+$("subFetch").onclick=()=>load(false,true);
+$("showAlerts").onclick=()=>{if(D?.nested?.available)nestedAlerts()};
 $("scope").onchange=()=>showLayer();
 for(const k of ["anchor","extra","z","warn"])$(k).onchange=()=>showLayer(false);
 $("home").onclick=()=>plot.reset();
@@ -198,7 +204,7 @@ $("download").onclick=()=>{
  if(!D)return;
  const m=D.meta;
  const result={symbol:m.symbol,period:m.period,first:openTime(0),end:stamp(D.bars.length-1),timezone:"UTC+8",revision:D.revision,settings:D.options,warningStats:D.warningStats,strategies:D.strategies};
- result.second=D.second;result.promotions=D.promotions;result.entry=D.entry;
+ result.second=D.second;result.promotions=D.promotions;result.entry=D.entry;result.nested=D.nested;
  const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:"application/json"}));
  const a=document.createElement("a");a.href=url;a.download=[m.symbol,m.period,D.revision].join("-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
@@ -212,4 +218,5 @@ if(q.has("frozen"))$("mode").value="frozen";
 if(q.get("exit")==="reverse"){$("exit").value="reverse";document.querySelector('[data-tab="compare"]').click()}
 if(q.has("legacy"))$("recursion").value="legacy";
 if(q.has("entry"))document.querySelector('[data-tab="entry"]').click();
+if(q.has("early"))document.querySelector('[data-tab="early"]').click();
 refresh();

@@ -149,6 +149,7 @@ class Layer:
                     trend=evidence["trend"]
                     label="趋势背驰" if trend else "盘整背驰"
                     self.divs.append(dict(i=p.i,at=p.at,side=side,level=self.level,label=label,
+                                          entering=pts[z["start"]-1].i,
                                           price=p.p,force=evidence))
                     if trend:
                         emit("1","两个同向分离中枢后创新极值，离开力度弱于进入力度",evidence)

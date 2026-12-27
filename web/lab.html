@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>缠图 2.0 · 数字货币研究台</title>
 <link rel="icon" href="icon.svg"><link rel="stylesheet" href="lab.css">
-<script src="chart.js" defer></script><script src="second.js" defer></script><script src="lab.js" defer></script>
+<script src="chart.js" defer></script><script src="second.js" defer></script><script src="nested.js" defer></script><script src="lab.js" defer></script>
 </head>
 <body>
 <header><div class="logo"><img width="32" src="icon.svg" alt="">缠图 <small>2.0</small></div>
@@ -37,19 +37,23 @@
 </aside>
 </div>
 <section class="card bottom">
-<div class="tabs"><button class="selected" data-tab="second">二买研究</button><button data-tab="entry">入场时机</button><button data-tab="compare">策略对照</button><button data-tab="signals">买卖点</button><button data-tab="warnings">动力预警</button><button data-tab="centers">中枢演化</button><button data-tab="links">递归依据</button>
+<div class="tabs"><button class="selected" data-tab="types">二买分型</button><button data-tab="early">次级别背驰</button><button data-tab="second">二买研究</button><button data-tab="entry">入场时机</button><button data-tab="compare">策略对照</button><button data-tab="signals">买卖点</button><button data-tab="warnings">动力预警</button><button data-tab="centers">中枢演化</button><button data-tab="links">递归依据</button>
 <span id="coverage"></span></div>
 <div id="testControls" class="foot">
 <label>卖出条件 <select id="exit"><option value="all">任一严格卖点</option><option value="1">一卖</option><option value="2">二卖</option><option value="3">三卖</option><option value="reverse">顶部动力预警</option></select></label>
 <label>费用 <input type="number" id="fee" min="0" max="500" value="3"> bp</label>
 <label>滑点 <input type="number" id="slip" min="0" max="500" value="2"> bp</label>
 <button id="runTest" class="primary">重新计算</button><button id="download">导出结果</button>
+<a id="nestedReport" href="/nested-report.html" target="_blank" rel="noopener" style="color:#76ded0" hidden>完整回测与同源递归 ↗</a>
 </div>
+<div class="foot" id="childTools" hidden><button id="subFetch" title="从币安公开接口补取回调期间的一分钟线">补取分钟行情</button><button id="showAlerts">查看全部提前提示</button><span id="nestedState"></span></div>
 <div id="contrast"></div>
 <div id="summary"></div><div class="scroll" id="results"></div>
 <div class="scroll" id="trades"></div>
 </section>
 <details class="card"><summary>如何理解这些结果</summary>
+<p>四类严格二买按反弹相对速度和首次回调深度划分。反弹每根相对涨幅不低于前一笔每根相对跌幅归为强，回吐不超过反弹的 50% 归为浅。每类独立按原始顶预警退出，点击类型看信号及成交。同根冲突会阻止入场。</p>
+<p>在 15 分钟、1 小时、4 小时采样中，次级别页按一分钟笔核对回调内部的三笔重叠和两次下探，分别观察临时底分型与已锁定端点。它们是提前候选，可能跌破一买低点。先行方案无可用提前信号时等正式二买。结构级别依赖实际走势，完整同源递归实验另见离线报告。</p>
 <p>「入场时机」比较严格二买确认后直接入场、确认收盘不高于二买极值与反弹高点的中点、允许等回落至中点。两种中点规则要求二买极值未再跌破，等待遇到顶预警或下一笔锁定即失效。按下一根真实开盘模拟成交，跳空高于中点仍计入结果。退出统一使用原始顶部预警。</p>
 <p>二买研究按笔级严格入场，对比相同退出条件下的三买。二买回调含影线不能低于一买，触发时若同时要求退出则优先退出，不开新仓。收复策略另等收盘价站上一买后反弹高点，若已破二买低点、出现正式卖点或下一端点已锁定则取消。上级过滤只排除已知向下的上级结构。表内每行独立计算。</p>
 <p>加强预警在原预警当根至后两根内，要求预警仍有效，反向幅度达到原推进幅度的三分之一，收盘越过前一根反向边界并有同方向实体。端点确认率分母为已结束的预警。确认率描述笔端点能否锁定，交易胜率另列。</p>

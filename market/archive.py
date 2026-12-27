@@ -1,4 +1,4 @@
-"""Read Binance monthly Spot 15m archives into isolated, checksummed research files."""
+"""Read Binance monthly spot archives into isolated, checksummed research files."""
 import csv
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -15,30 +15,36 @@ from market.binance import SYMBOLS, stamp, parse
 ROOT="https://data.binance.vision/data/spot/monthly/klines"
 MONTHS=tuple(f"{n//12}-{n%12+1:02}" for n in range(2022*12,2026*12+5))
 EARLIER=tuple(f"{n//12}-{n%12+1:02}" for n in range(2019*12,2020*12+11))
+BRIDGE=tuple(f"{n//12}-{n%12+1:02}" for n in range(2020*12+11,2022*12))
+# In these two archived one-minute rows the close precedes the open.
+# Exclude only these exact records. The consumer restarts on a missing minute.
+INVALID_MINUTES={("BTCUSDT",1608559740000,1608558440521),("ETHUSDT",1608559680000,1608558440528)}
 
 
 def download(url):
     for attempt in range(3):
         try:
             with urlopen(url,timeout=20) as reply:
-                return reply.read(2_000_000)
+                return reply.read(8_000_000)
         except OSError:
             if attempt==2:
                 raise
             sleep(2**attempt)
 
 
-def archive(code,month,online=False):
-    if code not in SYMBOLS or month not in MONTHS+EARLIER:
+def archive(code,month,online=False,interval="15m"):
+    if code not in SYMBOLS or interval not in ("15m","1m") or (
+            month not in MONTHS+EARLIER and not (interval=="1m" and month in BRIDGE)):
         raise ValueError("不支持该历史批次")
-    name=f"{code}-15m-{month}.zip"
+    name=f"{code}-{interval}-{month}.zip"
     folder=feeds.LOCAL/"binance-archive"
     path=folder/name
     check=folder/(name+".CHECKSUM")
     if not (path.exists() and check.exists()):
         if not online:
-            raise FileNotFoundError("缺少月包，请运行 python -m market.archive")
-        url=f"{ROOT}/{code}/15m/{name}"
+            job="studies.recursive_second --online" if interval=="1m" else "market.archive"
+            raise FileNotFoundError("缺少月包，请运行 python -m "+job)
+        url=f"{ROOT}/{code}/{interval}/{name}"
         folder.mkdir(exist_ok=True,parents=True)
         payload=download(url)
         digest=download(url+".CHECKSUM").decode("ascii").split()[0]
@@ -52,16 +58,18 @@ def archive(code,month,online=False):
     return payload
 
 
-def read(code,month):
-    with ZipFile(BytesIO(archive(code,month))) as z:
+def read(code,month,interval="15m"):
+    with ZipFile(BytesIO(archive(code,month,interval=interval))) as z:
         info=z.infolist()
-        if len(info)!=1 or info[0].file_size>5_000_000:
+        if len(info)!=1 or info[0].file_size>14_000_000:
             raise ValueError("月包内容异常")
         with z.open(info[0]) as raw:
             for row in csv.reader(TextIOWrapper(raw,encoding="ascii")):
                 for k in (0,6):
                     t=int(row[k])
                     row[k]=t//1000 if t>=10**15 else t
+                if interval=="1m" and (code,row[0],row[6]) in INVALID_MINUTES:
+                    continue
                 yield parse(row)
 
 
@@ -100,11 +108,11 @@ def history(code,period):
     return [*parts,(bars,stamp(edge))]
 
 
-def fetch_months(months):
+def fetch_months(months,interval="15m"):
     jobs=[(s,m) for m in months for s in SYMBOLS]
     def fetch(pair):
         try:
-            archive(*pair,online=True)
+            archive(*pair,online=True,interval=interval)
         except Exception as e:
             print(pair,str(e)[:160],flush=True)
             return 0

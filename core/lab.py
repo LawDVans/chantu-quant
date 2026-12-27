@@ -10,6 +10,7 @@ from core.structure import analyze
 from strategies.compare import experiments, warning_summary
 from strategies.second import compare_exits
 from strategies.entry import screen
+from strategies.nested import study as nested_study
 
 
 def frozen(code,period):
@@ -41,7 +42,11 @@ def run(body):
     checked=bool(body.get("checked",True))
     data=analyze(bars,require_center=checked)
     fee,slip,rule=float(body.get("fee",3)),float(body.get("slip",2)),body.get("exit","all")
-    rev=sha256(repr((meta["symbol"],meta["period"],bars,fee,slip,rule,checked)).encode()).hexdigest()[:12]
-    return dict(**data,meta=meta,revision=rev,warningStats=warning_summary(data),checked=checked,
+    nested=None
+    if meta.get("closedAt"):
+        nested=nested_study(data,code,period,meta["closedAt"][-1],fee,slip,
+                            online=body.get("subFetch") is True and not body.get("offline"))
+    rev=sha256(repr((meta["symbol"],meta["period"],bars,fee,slip,rule,checked,nested)).encode()).hexdigest()[:12]
+    return dict(**data,meta=meta,revision=rev,warningStats=warning_summary(data),checked=checked,nested=nested,
                 second=compare_exits(data,fee,slip),entry=screen(data,fee,slip),
                 strategies=experiments(data,fee,slip,rule),fee=fee,slip=slip,exit=rule)
