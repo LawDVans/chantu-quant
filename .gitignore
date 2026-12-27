@@ -4,4 +4,12 @@ __pycache__/
 tmp/
 *.log
 行情接口配置.json
+交付/
+*.sqlite*
+*.env
+*.key
+*.pem
+*.zip
+*.bundle
+*.secrets.*
 

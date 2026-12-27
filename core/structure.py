@@ -1,0 +1,203 @@
+"""A stroke-based experimental interpretation of lessons 17, 20, 33, 35 and 83."""
+from dataclasses import asdict, replace
+from bisect import bisect_right
+from engine import describe, fractals, interval, macd, overlap3
+from core.dynamics import changes, compare
+
+
+def intact(side, low_or_high, pullback):
+    return side*(pullback-low_or_high)>=0
+
+
+def holds(bars,start,end,side,level):
+    return all(intact(side,level,b.l if side>0 else b.h) for b in bars[start:end+1])
+
+
+class Layer:
+    """Consume immutable endpoints in confirmation order. Each break emits one event."""
+    def __init__(self,level,bars,osc):
+        self.level,self.bars,self.osc = level,bars,osc
+        self.points,self.zones,self.events,self.signals,self.divs = [],[],[],[],[]
+        self.up,self.mark,self.start = [],{},0
+        self.z = None
+        self.direction = 0
+
+    def transition(self,p,action,direction=0):
+        self.events.append(dict(at=p.at,i=p.i,level=self.level,action=action,
+                                zone=self.z['i'],direction=direction,trend=self.z['trend']))
+
+    def promote(self,side,p):
+        # A turn at this level is final only on a change in confirmed exit direction.
+        if side==self.direction:
+            return
+        left = self.up[-1].k+1 if self.up else self.z['start']
+        choices = [(j,self.points[j]) for j in range(left,len(self.points)-1)
+                   if self.points[j].d==-side]
+        if not choices:
+            return
+        k,vertex = min(choices,key=lambda pair:side*pair[1].p)
+        if self.up and (vertex.p-self.up[-1].p)*vertex.d<=0:
+            return
+        self.up.append(replace(vertex,at=p.at,k=k,note="反向离开并完成回试"))
+        self.direction=side
+
+    def context(self,p):
+        """Compare same-direction entering and departing legs only."""
+        z=self.z
+        if not z or z['start']==0 or len(self.points)<z['start']+4:
+            return None
+        a,b=self.points[z['start']-1:z['start']+1]
+        if p.d!=b.d or p.d*(p.p-(z['zg'] if p.d>0 else z['zd']))<=0:
+            return None
+        beyond=p.p>z['gg'] if p.d>0 else p.p<z['dd']
+        return dict(trend=beyond and z['trend']==p.d,beyond=beyond,
+                    **compare(self.bars,self.osc,a,b,self.points[-1],p,p.at))
+
+    def feed(self,p):
+        j=len(self.points)
+        evidence=self.context(p)
+        self.points.append(p)
+        pts=self.points
+        side=-p.d
+        def emit(kind,reason,force=None):
+            target=self.z or (self.zones[-1] if self.zones else None)
+            item=dict(i=p.i,price=p.p,at=p.at,side=side,kind=kind,level=self.level,
+                      label=describe(kind,side),reason=reason,force=force,
+                      zone=[target["zd"],target["zg"]] if target else None)
+            item["pass"]=True
+            self.signals.append(item)
+            self.mark.setdefault(j,set()).add(kind)
+
+        if self.z is None and j>=self.start+3:
+            zd,zg=overlap3(pts,j-3)
+            if zd<=zg:
+                outer=[v.p for v in pts[j-3:j+1]]
+                z=dict(start=j-3,i=pts[j-3].i,end=p.i,at=p.at,zd=zd,zg=zg,gg=max(outer),
+                       dd=min(outer),state="形成",trend=0,level=self.level,mid=[],n=3)
+                if self.zones:
+                    old=self.zones[-1]
+                    z['trend']=1 if z['dd']>old['gg'] else -1 if z['gg']<old['dd'] else 0
+                    z['state']="同向新生" if z['trend'] else "波动区间重叠"
+                self.z=z
+                self.zones.append(z)
+                self.transition(p,z["state"])
+        z=self.z
+        if z and j>z["start"]+3:
+            lo,hi=interval(pts,j-1)
+            above=p.d<0 and lo>=z['zg'] and hi>z['zg']
+            below=p.d>0 and hi<=z['zd'] and lo<z['zd']
+            z['n']=j-z['start']
+            if above or below:
+                boundary=z["zg"] if above else z["zd"]
+                if holds(self.bars,pts[j-1].i+1,p.at,side,boundary):
+                    emit("3","向上离开后首次回试守住中枢上沿" if above else "向下离开后首次回抽受阻于中枢下沿")
+                z.update(state="上破" if above else "下破",end=p.i,brokenAt=p.at)
+                inside=pts[z["start"]:j-1]
+                z.update(gg=max(q.p for q in inside),dd=min(q.p for q in inside))
+                self.transition(p,z["state"],side)
+                self.promote(side,p)
+                self.start,self.z=j-1,None
+            else:
+                if evidence and evidence["slow"]:
+                    trend=evidence["trend"]
+                    label="趋势背驰" if trend else "盘整背驰"
+                    self.divs.append(dict(i=p.i,at=p.at,side=side,level=self.level,label=label,
+                                          price=p.p,force=evidence))
+                    if trend:
+                        emit("1","两个同向分离中枢后创新极值，离开力度弱于进入力度",evidence)
+                    else:
+                        emit("P","中枢震荡中的同向动力衰减",evidence)
+                        if evidence["beyond"]:
+                            emit("L1","创新极值且推进减弱，尚未满足趋势条件",evidence)
+                z["mid"].append([p.i,(lo+hi)/2])
+                z.update(end=p.i,gg=max(z['gg'],p.p),dd=min(z['dd'],p.p))
+                z["state"]="向上离开待回试" if p.p>z["zg"] else "向下离开待回试" if p.p<z["zd"] else "延伸"
+                if z['trend'] and len(self.zones)>1:
+                    old=self.zones[-2]
+                    if z['dd']<=old['gg'] and z['gg']>=old['dd']:
+                        z.update(state="波动区间重叠",trend=0)
+                self.transition(p,z["state"])
+        prev=self.mark.get(j-2,set())
+        if "1" in prev and intact(side,pts[j-2].p,p.p) and holds(
+                self.bars,pts[j-2].i+1,p.at,side,pts[j-2].p):
+            emit("2","一类点后首次回试，含影线在内未越过一类点极值")
+        if j>=3 and side*(p.p-pts[j-2].p)>0:
+            a,b=interval(pts,j-3)
+            c,d=interval(pts,j-1)
+            if max(a,c)<=min(b,d):
+                for kind in ("2","3"):
+                    if kind in prev:
+                        emit("L"+kind,"前一同向回试为"+describe(kind,side)+"，再次回试未破前极值")
+
+
+def align(layers):
+    """Use only parent events already observed at the child's confirmation bar."""
+    for lower,higher in zip(layers,layers[1:]):
+        regime=[(e['at'],e['direction'] or e['trend']) for e in higher.events
+                if e['direction'] or e['action'] in ('形成','波动区间重叠','同向新生')]
+        pivot_times=[p.at for p in higher.points]
+        divs={v['at']:v['side'] for v in higher.divs}
+        for s in lower.signals:
+            j=bisect_right(regime,(s['at'],2))-1
+            s["parent"]=regime[j][1] if j>=0 else 0
+            s["parentAt"]=regime[j][0] if j>=0 else None
+            k=bisect_right(pivot_times,s["at"])-1
+            s["joint"]=k>=0 and divs.get(pivot_times[k])==s["side"]
+            s["jointAt"]=pivot_times[k] if s["joint"] else None
+
+
+def analyze(bars):
+    if len(bars)<2:
+        raise ValueError("缺少可分析的 K 线")
+    merged,fx=fractals(bars)
+    osc=macd(bars)
+    base=Layer(0,bars,osc)
+    warnings=[]
+    decisions=[]
+    pending=tip=None
+    for f,locked in changes(fx):
+        if pending:
+            # A warning never disappears, including when it is superseded.
+            broken=next((i for i in range(pending["at"]+1,f.at+1)
+                         if not holds(bars,i,i,pending['side'],pending['price'])),None)
+            pending.update(ended=broken or f.at,status="确认" if locked and not broken else "撤销")
+            pending=None
+        if locked:
+            # Save MACD-only reference before adding the point to the immutable history.
+            comp=base.context(locked)
+            if comp and comp['trend'] and comp['macdWeak']:
+                decisions.append(dict(i=locked.i,at=locked.at,side=-locked.d,kind="1",
+                                      price=locked.p,level=0,label="MACD 一类点"))
+            base.feed(locked)
+        tip=f
+        if len(base.points)<3:
+            continue
+        comp=base.context(f)
+        metric=comp or compare(bars,osc,*base.points[-3:],f,f.at)
+        if (metric['slow'] and metric['reverse']>=.12
+                and holds(bars,f.i+1,f.at,-f.d,f.p)):
+            pending=dict(i=f.i,at=f.at,side=-f.d,price=f.p,status="观察",ended=None,
+                         label="底预警" if f.d<0 else "顶预警",kind="W",level=0,
+                         reason="同向动力减弱，反向推动达到前一段幅度的 12%",force=metric,
+                         trend=bool(comp and comp["trend"]))
+            warnings.append(pending)
+    if pending:
+        for i in range(pending["at"]+1,len(bars)):
+            if not holds(bars,i,i,pending['side'],pending['price']):
+                pending.update(ended=i,status="撤销")
+                break
+    levels=[base]
+    for n in range(1,4):
+        layer=Layer(n,bars,osc)
+        for p in levels[-1].up:
+            layer.feed(p)
+        levels.append(layer)
+    align(levels)
+    def gather(field):
+        return sorted([e for layer in levels for e in getattr(layer,field)],key=lambda e:(e["at"],e["level"]))
+    return dict(bars=[asdict(b) for b in bars],count=len(merged),fx=[asdict(f) for f in fx],
+                macd=osc,layers=[[asdict(x) for x in L.points] for L in levels],
+                zones=gather("zones"),events=gather("events"),divs=gather("divs"),
+                signals=gather("signals"),warnings=warnings,reference=decisions,
+                candidates=[w for w in warnings if w["status"]=="观察"],
+                tail=asdict(tip) if tip else None)

@@ -89,6 +89,7 @@ class Plot{
   const width=Math.max(1,Math.min(36,Math.floor(step*.68)));
   for(let i=a;i<=b;i++){
    const t=bars[i],col=t.c>=t.o?up:dn,xx=Math.round(x(i))+.5;
+   if(D.meta?.live&&i===N-1){c.fillStyle="#e8bf731a";c.fillRect(xx-step/2,top,step,bt-top)}
    line(c,xx,y(t.h),xx,y(t.l),col);c.fillStyle=col;
    c.fillRect(xx-width/2,Math.min(y(t.o),y(t.c)),width,Math.max(1,Math.abs(y(t.c)-y(t.o))))
   }
@@ -155,7 +156,7 @@ class Plot{
   line(c,0,bt+12,w,bt+12,"#25303e");
   const cur=this.cursor?limit(a+Math.round((this.cursor.x-left)/step-.5),a,b):b;
   const row=bars[cur],prev=bars[cur-1]?.c??row.o;
-  $("legend").innerHTML=[row.t,"开 "+fmt(row.o),"高 "+fmt(row.h),"低 "+fmt(row.l),"收 "+fmt(row.c),pct(prev?row.c/prev-1:null),"量 "+vol(row.v)].map((v,i)=>'<span class="'+(i>0&&i<6?color(row.c-prev):'')+'">'+v+'</span>').join("");
+  $("legend").innerHTML=[row.t+(D.meta?.live&&cur===N-1?" · 未收盘":""),"开 "+fmt(row.o),"高 "+fmt(row.h),"低 "+fmt(row.l),"收 "+fmt(row.c),pct(prev?row.c/prev-1:null),"量 "+vol(row.v)].map((v,i)=>'<span class="'+(i>0&&i<6?color(row.c-prev):'')+'">'+v+'</span>').join("");
   $("range").textContent=arr[0].t.slice(0,10)+" — "+last.t.slice(0,10)+" · "+this.n+" 根";
   let matrix,caption;
   if(this.osc==="macd"){
@@ -175,7 +176,7 @@ class Plot{
   matrix.forEach((r,i)=>{
    const col=(this.osc==="vol"?arr[i].c>=arr[i].o:r[2]>=0)?up:dn;
    c.fillStyle=col+"b0";c.fillRect(x(i+a)-width/2,sy(0),width,sy(r[2])-sy(0));
-   if(i&&this.osc==="macd")for(let j=0;j<2;j++)line(c,x(i+a-1),sy(matrix[i-1][j]),x(i+a),sy(r[j]),j?blue:gold,1.3)
+   if(i&&this.osc==="macd"&&r[0]!=null)for(let j=0;j<2;j++)line(c,x(i+a-1),sy(matrix[i-1][j]),x(i+a),sy(r[j]),j?blue:gold,1.3)
   });
   if(this.cursor){
    const {x:cx,y:yy}=this.cursor,xx=x(cur);
@@ -185,7 +186,7 @@ class Plot{
    const hit=this.hits.find(q=>Math.abs(q.x-cx)<q.w/2+4&&Math.abs(q.y-yy)<12);
    if(hit){
     let t=$("tip"),s=hit.s;t.style.left=limit(cx+20,5,w-280)+"px";t.style.top=limit(yy+19,0,h-145)+"px";
-    t.innerHTML=s.label+" · "+fmt(s.price)+"<br>极值 "+bars[s.i].t+"<br>"+(D.candidates.includes(s)?"候选，可能失效":"确认 "+bars[s.at].t)+"<br>"+s.reason;
+    t.innerHTML=s.label+" · "+fmt(s.price)+"<br>极值 "+bars[s.i].t+"<br>"+(D.candidates.includes(s)?"候选，可能失效":"确认 "+(D.meta?.closedAt[s.at]||bars[s.at].t))+"<br>"+s.reason;
    }
   }
  }

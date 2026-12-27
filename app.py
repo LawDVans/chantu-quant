@@ -22,6 +22,8 @@ import trading_hours
 import ashare
 import hithink
 import bitget
+from core import lab
+from market import binance
 from research import backtest
 
 STATIC=feeds.BASE/"web"
@@ -206,6 +208,11 @@ def message(exc):
 
 
 def dispatch(route,body):
+    if route=="/api/lab":
+        return lab.run(body)
+    if route=="/api/lab/quote":
+        _,meta=binance.snapshot(body["symbol"],body["period"],1000)
+        return meta["live"]
     if route=="/api/ashare/status":
         return ashare.status()
     if route=="/api/ashare/sync":
@@ -288,7 +295,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length",str(len(content)))
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Content-Type-Options","nosniff")
-        self.send_header("Content-Security-Policy","default-src 'self'; connect-src 'self' wss://ws.bitget.com/v3/ws/public; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header("Content-Security-Policy","default-src 'self'; connect-src 'self' wss://ws.bitget.com/v3/ws/public wss://data-stream.binance.vision; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
         self.end_headers()
         self.wfile.write(content)
 
@@ -308,6 +315,7 @@ class Handler(BaseHTTPRequestHandler):
         types["/hours.js"]="text/javascript"
         types["/ashare.js"]="text/javascript"
         types["/bitget.js"]="text/javascript"
+        types.update({"/lab.html":"text/html","/lab.js":"text/javascript","/lab.css":"text/css"})
         if path not in types or not self.valid():
             self.send_error(404)
             return
@@ -334,6 +342,7 @@ def main():
     pa=argparse.ArgumentParser()
     pa.add_argument("--port",type=int,default=8765)
     pa.add_argument("--no-browser",action="store_true")
+    pa.add_argument("--lab",action="store_true")
     args=pa.parse_args()
     try:
         feeds.LOCAL.mkdir(exist_ok=True,parents=True)
@@ -345,6 +354,8 @@ def main():
     except OSError:
         server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
     url=f"http://127.0.0.1:{server.server_port}/"
+    if args.lab:
+        url+="lab.html"
     print("ChanDesk  "+url+"   Ctrl+C to stop",flush=True)
     if not args.no_browser:
         webbrowser.open(url)

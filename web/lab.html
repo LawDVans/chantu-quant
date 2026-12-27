@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>缠图 2.0 · 数字货币研究台</title>
+<link rel="icon" href="icon.svg"><link rel="stylesheet" href="lab.css">
+<script src="chart.js" defer></script><script src="lab.js" defer></script>
+</head>
+<body>
+<header><div class="logo"><img width="32" src="icon.svg" alt="">缠图 <small>2.0</small></div>
+<b>数字货币研究台</b><a href="/">返回综合行情 ↗</a></header>
+<main>
+<section class="controls">
+<div class="switch" id="symbols"><button data-code="BTCUSDT" class="selected">BTC</button><button data-code="ETHUSDT">ETH</button></div>
+<div class="switch" id="periods"></div>
+<select id="window" aria-label="最多加载的历史根数"><option value="1000">近 1,000 根</option><option value="5000" selected>近 5,000 根</option><option value="20000">近 20,000 根</option></select>
+<select id="mode" aria-label="行情来源"><option value="online">币安在线</option><option value="offline">本地缓存</option><option value="frozen">报告样本</option></select>
+<button id="refresh" class="primary">刷新</button>
+</section>
+<div id="notice" role="status" hidden></div>
+<div class="layout">
+<section class="card chart">
+<div class="quote"><h1 id="pair">BTC / USDT</h1><span class="chip">币安现货</span><strong id="price">—</strong><span id="change"></span><span id="connection" role="status">正在连接</span></div>
+<div class="strip"><div id="legend"></div></div>
+<div class="canvas"><canvas id="chart"></canvas><div id="tip"></div><div id="wait">正在读取已收盘行情…</div></div>
+<div class="foot"><select id="scope" aria-label="结构级别"><option value="0">笔级</option><option value="1">上一级</option><option value="2">上二级</option><option value="3">上三级</option></select>
+<select id="anchor" aria-label="信号位置"><option value="confirm">确认位置</option><option value="turn">极值位置</option></select>
+<label><input type="checkbox" id="z" checked>中枢</label><label><input type="checkbox" id="extra">类买卖点</label>
+<label><input type="checkbox" id="warn" checked>候选</label>
+<button id="home">回到最新</button><span id="range"></span></div>
+</section>
+<aside class="card">
+<div class="heading"><h2>结构联立</h2><span>依走势递归</span></div>
+<div id="levels"></div>
+<div class="heading"><h2>信号依据</h2><span id="status"></span></div>
+<div id="inspect" aria-live="polite"></div>
+</aside>
+</div>
+<section class="card bottom">
+<div class="tabs"><button class="selected" data-tab="compare">策略对照</button><button data-tab="signals">买卖点</button><button data-tab="warnings">动力预警</button><button data-tab="centers">中枢演化</button>
+<span id="coverage"></span></div>
+<div id="testControls" class="foot">
+<label>卖出条件 <select id="exit"><option value="all">任一严格卖点</option><option value="1">一卖</option><option value="2">二卖</option><option value="3">三卖</option><option value="reverse">顶部动力预警</option></select></label>
+<label>费用 <input type="number" id="fee" min="0" max="500" value="3"> bp</label>
+<label>滑点 <input type="number" id="slip" min="0" max="500" value="2"> bp</label>
+<button id="runTest" class="primary">重新计算</button><button id="download">导出结果</button>
+</div>
+<div id="summary"></div><div class="scroll" id="results"></div>
+<div class="scroll" id="trades"></div>
+</section>
+<details class="card"><summary>如何理解这些结果</summary>
+<p>结构从严格笔出发。三个相邻单元重叠形成中枢，离开后的反向回试守住边界才确认突破。突破方向切换锁定转折，连接这些转折再构建上一级。切换 K 线周期会改变观察样本。这里展示的是笔级实验模型。</p>
+<p>黄色为笔，蓝色和紫色为上级走势，虚线为尚未锁定的笔。图上的时间为 K 线开盘时间，右侧单列实际收盘确认时刻。双击图表复位，滚轮缩放，拖动平移。最后一根实时行情带浅色底纹，仅作预览。结构、指标与回测只使用已收盘数据。</p>
+<p>S01 用 MACD 面积衰减作对照，C01 用动力模型确认，S02 取趋势环境中出现的早期预警，包括后来撤销的预警。S05 至 S07 要求上级结构向上，S08 要求上一级最近锁定的端点也出现同向背驰。预警确认只表示笔的端点锁定。</p>
+<p>各策略独立计算，单品种无杠杆做多，信号收盘后下一根开盘成交，费用和滑点双向扣除，1 bp 等于 0.01%。胜率按已平仓净盈利笔数计算。未平仓计入期末市值，不计胜率。无交易时显示 —。历史回测无法保证未来收益。</p>
+</details>
+<footer>UTC+8 · 币安公开行情 · 本地研究，无交易权限 <span id="revision"></span></footer>
+</main>
+</body></html>
