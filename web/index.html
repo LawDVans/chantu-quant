@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>缠图 · ChanDesk</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css">
+<script src="chart.js" defer></script><script src="intraday.js" defer></script><script src="app.js" defer></script><script src="details.js" defer></script><script src="hours.js" defer></script><script src="ashare.js" defer></script><script src="bitget.js" defer></script><script src="research.js" defer></script>
+</head><body>
+<header>
+ <div class="brand"><img src="icon.svg" width="33"><b>缠图</b><span>ChanDesk</span></div>
+ <nav><button data-page="view" class="active">行情分析</button><button data-page="scan">信号筛选</button><button data-page="test">策略回测</button></nav>
+ <div class="tools"><button id="ashOpen">A 股数据</button><button id="settings"><i data-icon="sliders"></i>分析规则</button><button class="primary" id="add"><i data-icon="plus"></i>接入行情</button></div>
+</header>
+<main id="view">
+ <aside>
+  <div class="row listhead"><strong>行情列表</strong><span class="tag" id="cnt"></span><button id="star" title="只看自选">☆ 自选</button></div>
+  <label class="search"><i data-icon="search"></i><input id="find" placeholder="搜索名称或代码"></label>
+  <div class="row small space"><select id="market" aria-label="选择市场"></select><span>收盘 / 涨跌幅</span></div>
+  <div id="symbols"></div>
+  <button class="wide" id="refreshList"><i data-icon="refresh"></i>刷新行情列表</button>
+ </aside>
+ <section id="board">
+  <div class="ticker">
+   <button id="choose" title="品种列表"><i data-icon="list"></i></button>
+   <button id="favorite" aria-label="切换自选">☆</button>
+   <div><h1 id="name">读取行情中</h1><small id="code"></small></div>
+   <div id="price"></div><div id="quotes"></div>
+   <div class="tools"><span id="liveFlag" hidden></span><button id="auto" title="每 60 秒检查当前品种，网页打开时有效"><i data-icon="bell"></i><span>监控</span></button><button id="reload" title="重新获取行情"><i data-icon="refresh"></i></button></div>
+  </div>
+  <div class="bar row"><div id="periods"></div><div class="tools"><button id="hoursButton" title="按品种设置交易时段"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>交易时段</button><button id="minus" title="缩小"><i data-icon="minus"></i></button><button id="plus" title="放大"><i data-icon="plus"></i></button><button id="reset" title="最新区间"><i data-icon="focus"></i></button><button id="expand" title="展开图表"><i data-icon="expand"></i></button></div></div>
+  <div class="drawbar row" id="overlays"></div>
+  <div id="timeGuide" class="row" hidden><span class="priceLine">分钟收盘</span><span class="averageLine">成交量加权均价</span><span id="baseLine"></span><span id="todayDate"></span></div>
+  <div id="legend"></div>
+  <div id="plot"><canvas id="chart"></canvas><div id="tip"></div><div id="wait" hidden>正在读取行情…</div></div>
+  <div class="bar row bottom"><span id="timeCaption" hidden>成交量 · 分钟线</span><div id="osc"><button class="active" data-type="macd">MACD</button><button data-type="vol">成交量</button><button data-type="mid">中枢震荡</button></div><span class="small" id="range"></span></div>
+  <div class="foot row"><span id="source"></span><span id="total"></span></div>
+ </section>
+ <section id="intel">
+  <div class="box"><div class="row space"><strong>走势结构</strong><button id="detail">查看明细</button><select id="scope" aria-label="结构级别"></select></div><div id="structure"></div></div>
+  <div class="box"><div class="row space"><strong>多周期观察</strong><small>笔级 · 已结束周期</small></div><div id="frames"></div></div>
+  <div class="box history"><div class="row space"><strong>信号记录</strong><select id="anchor" aria-label="买卖点标注时间" title="切换图上买卖点的位置"><option value="extreme">标在极值</option><option value="confirm">标在确认</option></select><button id="export" title="导出全部确认信号"><i data-icon="down"></i>导出</button></div>
+    <div id="filters" class="group"><button class="active" data-kind="all">全部</button><button data-kind="base">三类点</button><button data-kind="more">扩展</button><button data-kind="note">监控日志</button></div>
+    <div id="events"></div>
+  </div>
+ </section>
+</main>
+<main id="scan" hidden class="workspace">
+ <div class="row space"><div><h2>信号筛选</h2><p>按确认时间筛选，每个品种显示最近一次匹配。在线品种按所选周期请求，文件只向上合成。</p></div><button id="scanExport"><i data-icon="down"></i>导出结果</button></div>
+ <div class="panel toolbar">
+  <label>扫描范围<select id="universe"></select></label>
+  <label>周期<select id="scanPeriod"></select></label>
+  <label>信号类型<select id="kind"></select></label>
+  <label>方向<select id="side"><option value="">全部</option><option value="1">买点</option><option value="-1">卖点</option></select></label>
+  <label>结构级别<select id="scanlevel"></select></label>
+  <label>最近 K 线数<input id="age" type="number" value="40" min="1" max="60000"></label>
+  <button class="primary" id="goScan">开始扫描</button>
+ </div>
+ <div id="scanInfo"></div><div class="panel table" id="scanRows"><div class="empty">设置条件后开始扫描，点击匹配结果可查看对应图表。</div></div>
+</main>
+<main id="test" hidden class="workspace">
+ <div class="row space"><div><h2>策略回测</h2><p id="testTitle"></p></div><button id="tradeExport"><i data-icon="down"></i>导出交易</button></div>
+ <div class="panel toolbar">
+  <label>入场信号<select id="entry"></select></label><label>离场信号<select id="exit"></select></label>
+  <label>结构级别<select id="testlevel"></select></label>
+  <label>仓位 %<input id="size" type="number" value="100" min="1" max="100"></label>
+  <label>单边费用 bp<input id="fee" type="number" value="3" min="0" max="500"></label>
+  <label>单边滑点 bp<input id="slip" type="number" value="2" min="0" max="500"></label>
+  <label>收盘止损 %<input id="stop" type="number" value="0" min="0" max="99"></label>
+  <button class="primary" id="run">运行回测</button>
+ </div>
+ <p>单品种只做多 · 确认后下一根开盘成交 · 0 关闭止损 · 1 bp = 0.01% · 未平仓按末收盘估值。未模拟涨跌停、保证金或流动性约束。</p>
+ <div id="performance" class="panel"><div class="empty">使用行情分析页的当前品种、周期与分析规则。请先运行回测。</div></div>
+</main>
+<dialog id="inspector">
+ <div class="row space"><h2 id="detailName">结构明细</h2><button type="button" class="dismiss" aria-label="关闭">×</button></div>
+ <div class="row space"><div class="group" id="detailTabs"></div><button id="saveDetails"><i data-icon="down"></i>导出明细</button></div>
+ <p id="detailHelp"></p><div id="detailTable" class="panel"></div>
+</dialog>
+<dialog id="hoursPanel" aria-labelledby="hoursTitle">
+ <form id="hoursForm">
+  <div class="row space"><h2 id="hoursTitle">交易时段</h2><button type="button" id="hoursClose" aria-label="关闭">×</button></div>
+  <div class="pair">
+   <label>品种<select id="hoursSymbol"></select></label>
+   <label>时段方案<select id="hoursKind"></select></label>
+  </div>
+  <div id="customWindows" hidden>
+   <label>按交易顺序填写，逗号分隔<input id="hoursWindows" maxlength="200" autocomplete="off" placeholder="21:00-02:30,09:00-11:30,13:30-15:00"></label>
+   <label class="check"><input type="checkbox" id="hoursRoll">夜盘顺延至下一工作日，跳过周末</label>
+  </div>
+  <label id="closedLabel" hidden>额外休市日（选填）<input id="hoursClosed" autocomplete="off" placeholder="YYYY-MM-DD，多个日期用逗号分隔" maxlength="4000"></label>
+  <div id="hoursHint"></div>
+  <p>时段使用行情时间，不转换时区。分钟和小时线按起始时刻筛选，源站日线及以上保留原值。</p>
+  <section id="hoursSummary" aria-live="polite"></section>
+  <div class="message" id="hoursError" role="alert"></div>
+  <div class="row" id="hoursActions">
+   <button type="button" id="hoursReset">恢复自动</button>
+   <button type="button" id="hoursPreview">预览效果</button>
+   <button type="submit" class="primary" id="hoursSave">保存并应用</button>
+  </div>
+ </form>
+</dialog>
+<dialog id="ashPanel" aria-labelledby="ashTitle">
+ <div class="row space"><h2 id="ashTitle">同花顺 · 沪深京 A 股</h2><button class="dismiss" aria-label="关闭">×</button></div>
+ <p id="ashAuth"></p>
+ <div class="hourStats" id="ashStats"></div>
+ <div id="ashStatus" aria-live="polite"></div>
+ <details id="ashMissing" hidden><summary>查看日线不足的股票</summary><p></p></details>
+ <div class="row" id="ashButtons">
+  <button id="ashUse">查看股票</button>
+  <button id="ashFull">全量同步</button>
+  <button id="ashUpdate" class="primary">更新近 10 个交易日</button>
+ </div>
+ <p>全量同步下载约十年未复权日线和除权除息事件。更新时按股票和交易日去重。在线快照与复权价格单独查询，均不会覆盖本地日线。</p>
+ <div class="ashBlock">
+  <div class="row space"><strong>全市场快照与估值</strong><button id="ashFacts" title="约 112 次请求，按 100 只一批读取">分批更新快照</button></div>
+  <p id="ashLatest"></p>
+ </div>
+ <div class="ashBlock">
+  <strong>个股与市场查询</strong>
+  <div class="pair"><label>股票代码<input id="ashCode" placeholder="600519.SH" maxlength="12"></label>
+  <label>数据类型<select id="ashKind">
+   <option value="quote">行情快照</option><option value="facts">全市场快照与估值 · 本地</option><option value="forward">前复权日线 · 打开图表</option><option value="backward">后复权日线 · 打开图表</option>
+   <option value="events">除权除息 · 本地</option><option value="value">估值快照</option>
+   <option value="indicators">财务指标</option><option value="income-statements">利润表 · 最近八季</option>
+   <option value="balance-sheets">资产负债表 · 最近八季</option><option value="cash-flow-statements">现金流量表 · 最近八季</option>
+   <option value="limit-up-pool">涨停池</option><option value="limit-down-pool">跌停池</option><option value="limit-break-pool">炸板池</option>
+   <option value="calendar">交易日历</option>
+  </select></label></div>
+  <label id="ashReportLabel" hidden>报告期<input id="ashReport" placeholder="例如 2025-4" maxlength="6"></label>
+  <label id="ashDateLabel" hidden>交易日<input id="ashDate" type="date"></label>
+  <div class="row space"><span id="ashHint"></span><button class="primary" id="ashLookup">查询</button></div>
+  <div id="ashResult" aria-live="polite"></div><button hidden id="ashExport">导出 CSV</button>
+ </div>
+</dialog>
+<dialog id="connect"><form id="new">
+ <div class="row space"><h2>接入行情</h2><button type="button" class="dismiss">×</button></div>
+ <label>数据来源<select id="provider"><option value="file">导入文件 · CSV</option><option value="custom">自定义行情 API · 读取配置文件</option><option value="ht-forward">同花顺 · A 股在线前复权</option><option value="ht-backward">同花顺 · A 股在线后复权</option><option value="tencent">腾讯证券 · 沪深股票及指数</option><option value="yahoo">Yahoo Finance · 股票 / 期货 / 外汇</option><option value="bitget-spot">Bitget · 现货实时行情</option><option value="bitget-usdt">Bitget · USDT 合约实时行情</option><option value="binance">Binance · 数字货币现货</option></select></label>
+ <div id="filebox"><input id="file" type="file" multiple accept=".csv,.txt"><button type="button" id="sample">下载 CSV 样例</button></div>
+ <div class="pair"><label>品种代码<input id="symbol" maxlength="28" placeholder="例如 AAPL"></label>
+ <label>名称（可选）<input id="title" maxlength="30" placeholder="默认同代码"></label></div>
+ <div class="pair"><label>市场<select id="newmarket"><option>A股</option><option>美股</option><option>港股</option><option>期货</option><option>数字货币</option><option>外汇</option><option>其他</option></select></label>
+ <label><span id="periodLabel">基础周期</span><select id="base"></select></label></div>
+ <div id="configured" hidden></div>
+ <p id="guide"></p><div class="message" id="error"></div>
+ <button class="primary wide" type="submit" id="submit">添加并查看</button>
+</form></dialog>
+<dialog id="config"><form id="options">
+ <div class="row space"><h2>分析规则</h2><button type="button" class="dismiss">×</button></div>
+ <label>成笔规则<select id="mode"><option value="strict">严格笔 · 顶底之间至少一根独立合并 K 线</option><option value="raw">新笔近似 · 顶底独立且极值跨度 ≥ 5 根原始 K 线</option><option value="fast">宽松笔 · 分型中心间隔 ≥ 2</option></select></label>
+ <div class="pair"><label>力度计算<select id="power"><option value="macd">MACD 同向柱面积</option><option value="distance">价格振幅</option><option value="slope">每根平均斜率</option><option value="volume">平均成交量</option></select></label>
+ <label>背驰比值上限<input id="threshold" type="number" min="0.1" max="1" step="0.01" required></label></div>
+ <label class="check"><input type="checkbox" id="enhanced">量化增强 · 筛选和回测要求确认时 MACD 柱顺向变化</label>
+ <p>主图按选中的层级标识信号。笔级为快速观察，线段级按特征序列确认，走势段及以上递归使用同一规则。中枢取起始三段交集，触边按仍在中枢处理。</p>
+ <p>虚线与候选点会随行情延伸。图上标注极值发生位置，实际可用时间请看信号记录。行情分析仅用于研究，无下单接口。</p>
+ <button class="primary wide" type="submit">应用并重新计算</button>
+</form></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>
