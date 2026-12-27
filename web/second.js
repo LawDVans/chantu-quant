@@ -36,12 +36,31 @@ function showFills(row){
      s={...w,at:t.sellAt,label:t.trigger,reason:"原始预警 "+stamp(t.source)+"，退出决定 "+stamp(t.sellAt)};
     }else s=D.signals.find(a=>!a.level&&a.at===t.sellAt&&a.label===t.trigger);
    }else if(s&&t.at!==t.original){
-    s={...s,at:t.at,label:t.signal,reason:"二买确认 "+stamp(t.original)+"，随后收盘收复首次反弹高点"};
+    s={...s,at:t.at,label:t.signal,reason:"二买确认 "+stamp(t.original)+(row.rule==="wait"?"，随后收盘回落至中点以内":"，随后收盘收复首次反弹高点")};
    }
    if(s){selectEvent(s);$("chart").scrollIntoView({block:"center"})}
   });
  $("trades").insertAdjacentHTML("afterbegin","<h2>"+(row.kind==="2"?"二买":"三买")+" · "+row.name+"　交易明细</h2>");
  $("trades").scrollIntoView({block:"nearest"});
+}
+function renderEntry(){
+ if(!D.entry){$("summary").textContent="请重启 2.0 服务以加载入场对照。";$("results").innerHTML="";return}
+ const {rows,cases}=D.entry;
+ const median=values=>{
+  if(!values.length)return null;
+  const a=[...values].sort((x,y)=>x-y),i=Math.floor(a.length/2);
+  return a.length%2?a[i]:(a[i-1]+a[i])/2;
+ };
+ const cards=[["严格二买",cases.length+" 次"],["确认间隔中位数",fmt(median(cases.map(c=>c.delay)),1)+" 根"],
+  ["确认收盘距极值中位数",pct(median(cases.map(c=>c.distance)))],
+  ["等待后满足",cases.filter(c=>c.state==="回落后满足").length+" 次"]];
+ $("contrast").innerHTML=cards.map(([title,n])=>"<div><span>"+title+"</span><b>"+n+"</b></div>").join("");
+ $("summary").textContent="原始顶预警退出 · 中点取首次反弹高点与二买极值的均价。点击方案看成交，点击下方信号定位确认时刻。";
+ table("results",["入场条件","触发","平仓","胜率","累计净盈利率","每笔均值","开盘超中点","期末"],rows,
+  r=>[r.name,r.raw,r.count,win(r.win),ratio(r.total),ratio(r.avg),r.trades.filter(t=>t.gapAbove).length,r.position?"持有":"空仓"],showFills);
+ table("trades",["确认收盘时间","二买极值","中点","确认收盘价","间隔根数","等待结果","最早开盘"],[...cases].reverse(),
+  c=>[stamp(c.at),fmt(c.price),fmt(c.mid),fmt(c.close),c.delay,c.state,c.trigger==null?"—":openTime(c.trigger+1)],
+  c=>{selectEvent(D.signals.find(s=>!s.level&&s.at===c.at&&s.side>0&&s.kind==="2"));$("chart").scrollIntoView({block:"center"})});
 }
 function renderLinks(){
  const rows=[...D.promotions].reverse();

@@ -120,11 +120,12 @@ function tradeList(row){
 }
 function renderRows(){
  if(!D)return;
- $("trades").innerHTML="";$("testControls").hidden=!["second","compare"].includes(tab);
+ $("trades").innerHTML="";$("testControls").hidden=!["second","compare","entry"].includes(tab);
  $("exit").parentElement.hidden=tab!=="compare";
  $("contrast").innerHTML="";
  const n=scope(),w=D.warningStats;
  if(tab==="second"){renderSecond();return}
+ if(tab==="entry"){renderEntry();return}
  if(tab==="links"){renderLinks();return}
  if(tab==="compare"){
   $("summary").textContent="笔级入场 · "+D.fee+" bp 费用 / "+D.slip+" bp 滑点 · 退出按"+$("exit").querySelector('[value="'+D.exit+'"]').textContent+" · 点击策略查看交易明细";
@@ -197,7 +198,7 @@ $("download").onclick=()=>{
  if(!D)return;
  const m=D.meta;
  const result={symbol:m.symbol,period:m.period,first:openTime(0),end:stamp(D.bars.length-1),timezone:"UTC+8",revision:D.revision,settings:D.options,warningStats:D.warningStats,strategies:D.strategies};
- result.second=D.second;result.promotions=D.promotions;
+ result.second=D.second;result.promotions=D.promotions;result.entry=D.entry;
  const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:"application/json"}));
  const a=document.createElement("a");a.href=url;a.download=[m.symbol,m.period,D.revision].join("-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
@@ -210,4 +211,5 @@ if(q.has("offline"))$("mode").value="offline";
 if(q.has("frozen"))$("mode").value="frozen";
 if(q.get("exit")==="reverse"){$("exit").value="reverse";document.querySelector('[data-tab="compare"]').click()}
 if(q.has("legacy"))$("recursion").value="legacy";
+if(q.has("entry"))document.querySelector('[data-tab="entry"]').click();
 refresh();

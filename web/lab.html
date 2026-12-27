@@ -37,7 +37,7 @@
 </aside>
 </div>
 <section class="card bottom">
-<div class="tabs"><button class="selected" data-tab="second">二买研究</button><button data-tab="compare">策略对照</button><button data-tab="signals">买卖点</button><button data-tab="warnings">动力预警</button><button data-tab="centers">中枢演化</button><button data-tab="links">递归依据</button>
+<div class="tabs"><button class="selected" data-tab="second">二买研究</button><button data-tab="entry">入场时机</button><button data-tab="compare">策略对照</button><button data-tab="signals">买卖点</button><button data-tab="warnings">动力预警</button><button data-tab="centers">中枢演化</button><button data-tab="links">递归依据</button>
 <span id="coverage"></span></div>
 <div id="testControls" class="foot">
 <label>卖出条件 <select id="exit"><option value="all">任一严格卖点</option><option value="1">一卖</option><option value="2">二卖</option><option value="3">三卖</option><option value="reverse">顶部动力预警</option></select></label>
@@ -50,6 +50,7 @@
 <div class="scroll" id="trades"></div>
 </section>
 <details class="card"><summary>如何理解这些结果</summary>
+<p>「入场时机」比较严格二买确认后直接入场、确认收盘不高于二买极值与反弹高点的中点、允许等回落至中点。两种中点规则要求二买极值未再跌破，等待遇到顶预警或下一笔锁定即失效。按下一根真实开盘模拟成交，跳空高于中点仍计入结果。退出统一使用原始顶部预警。</p>
 <p>二买研究按笔级严格入场，对比相同退出条件下的三买。二买回调含影线不能低于一买，触发时若同时要求退出则优先退出，不开新仓。收复策略另等收盘价站上一买后反弹高点，若已破二买低点、出现正式卖点或下一端点已锁定则取消。上级过滤只排除已知向下的上级结构。表内每行独立计算。</p>
 <p>加强预警在原预警当根至后两根内，要求预警仍有效，反向幅度达到原推进幅度的三分之一，收盘越过前一根反向边界并有同方向实体。端点确认率分母为已结束的预警。确认率描述笔端点能否锁定，交易胜率另列。</p>
 <p>校验模式要求上级走势内部有完整下级中枢。原中枢跨界时，查找该段内相邻三段的重叠。无法找到则断开此处的递归，后续从新锚点继续。选择「原版方向递归」可复查第一版报告的上级过滤结果。</p>

@@ -14,6 +14,7 @@ from market.binance import SYMBOLS, stamp, parse
 
 ROOT="https://data.binance.vision/data/spot/monthly/klines"
 MONTHS=tuple(f"{n//12}-{n%12+1:02}" for n in range(2022*12,2026*12+5))
+EARLIER=tuple(f"{n//12}-{n%12+1:02}" for n in range(2019*12,2020*12+11))
 
 
 def download(url):
@@ -28,7 +29,7 @@ def download(url):
 
 
 def archive(code,month,online=False):
-    if code not in SYMBOLS or month not in MONTHS:
+    if code not in SYMBOLS or month not in MONTHS+EARLIER:
         raise ValueError("不支持该历史批次")
     name=f"{code}-15m-{month}.zip"
     folder=feeds.LOCAL/"binance-archive"
@@ -99,8 +100,8 @@ def history(code,period):
     return [*parts,(bars,stamp(edge))]
 
 
-def main():
-    jobs=[(s,m) for m in MONTHS for s in SYMBOLS]
+def fetch_months(months):
+    jobs=[(s,m) for m in months for s in SYMBOLS]
     def fetch(pair):
         try:
             archive(*pair,online=True)
@@ -109,7 +110,14 @@ def main():
             return 0
         return 1
     with ThreadPoolExecutor(4) as pool:
-        print("verified",sum(pool.map(fetch,jobs)),len(jobs),flush=True)
+        verified=sum(pool.map(fetch,jobs))
+        print("verified",verified,len(jobs),flush=True)
+    if verified!=len(jobs):
+        raise ValueError("部分归档没有下载成功，请稍后重试")
+
+
+def main():
+    fetch_months(MONTHS)
     for s in SYMBOLS:
         for bars,until in history(s,"15m"):
             print(s,len(bars),bars[0].t,until)

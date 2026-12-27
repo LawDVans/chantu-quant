@@ -8,6 +8,7 @@ from core.structure import analyze, Layer, RESET
 from strategies.second import follow, compare_exits, reclaim
 from studies.second import audit,paired,verify_returns
 from market import archive
+from strategies.entry import screen
 
 
 def candle(i,o,c):
@@ -118,6 +119,47 @@ class Recursion(unittest.TestCase):
                 self.assertLessEqual(p["first"],z['i'])
                 self.assertLessEqual(z["end"],p['i'])
                 self.assertLessEqual(z["at"],p["at"])
+
+
+class EntryTiming(unittest.TestCase):
+    def fixture(self):
+        candles=[candle(i,p,p) for i,p in enumerate((95,96,100,106,106,108,102))]
+        return dict(bars=candles,signals=[dict(label="二买",at=1,i=0,price=90,side=1,level=0,
+                    kind="2",retest=dict(high=110))],layers=[[dict(at=1),dict(at=4)]],
+                    warnings=[dict(at=5,side=-1,label="顶预警")])
+
+    def test_no_price_lookahead(self):
+        d=self.fixture()
+        d['bars'][2]=candle(2,115,112)
+        row=screen(d)['rows'][1]
+        self.assertEqual(row['count'],1)
+        self.assertTrue(row['trades'][0]['gapAbove'])
+        self.assertGreater(row['trades'][0]['entry'],115.)
+        self.assertLess(row['total'],0.)
+
+    def test_wait_decides_on_close_and_fills_next(self):
+        d=self.fixture()
+        d['bars'][1]=candle(1,103,106)
+        study=screen(d)
+        self.assertEqual(study['cases'][0]['trigger'],2)
+        self.assertEqual(study['rows'][1]['count'],0)
+        trade=study['rows'][2]['trades'][0]
+        self.assertEqual((trade['original'],trade['at'],trade['start']),(1,2,'3'))
+        for t in (1,2):
+            d=self.fixture()
+            d['bars'][1]=candle(1,103,106)
+            d['warnings'][0]['at']=t
+            self.assertEqual(screen(d)['rows'][2]['raw'],0)
+
+    def test_pending_does_not_survive_break_or_next_stroke(self):
+        for test in ("breach","next"):
+            d=self.fixture()
+            d['bars'][1]=candle(1,102,105)
+            if test=="breach":
+                d['bars'][2]['l']=89
+            else:
+                d['layers'][0][1]['at']=2
+            self.assertIsNone(screen(d)['cases'][0]['trigger'])
 
 
 class Archive(unittest.TestCase):
