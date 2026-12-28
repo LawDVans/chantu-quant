@@ -1,11 +1,11 @@
 "use strict";
 const $=id=>document.getElementById(id), up="#ff7079",dn="#36c69a",gold="#f0bd71",blue="#81adff",teal="#5addc8",muted="#8c9db1";
-const fmt=(n,d=Math.abs(n)<.01?8:Math.abs(n)<2?5:2)=>n==null?"—":Number(n).toFixed(d);
+const fmt=(n,d=Math.abs(n)<.01?8:Math.abs(n)<2?5:Math.abs(n)<10?4:2)=>n==null?"—":Number(n).toFixed(d);
 const vol=x=>x>=1e8?fmt(x/1e8,2)+"亿":x>=1e4?fmt(x/1e4,1)+"万":!Number.isInteger(x)&&Math.abs(x)<100?String(Number(x.toPrecision(5))):fmt(x,0);
 const pct=x=>x==null?"—":(x>0?"+":"")+fmt(x*100,2)+"%";
 const color=x=>x>=0?"up":"dn", dateShort=t=>t.length>10?t.substring(5,16):t;
-const layers=["笔","线段","走势段","高阶走势"];
-const overlayDefs={fx:["分型","#a3b4ca"],bi:["笔",gold],seg:["线段",blue],high:["走势段","#bd9aff"],zs:["中枢",teal],bs:["买卖点","#ff959a"],ext:["类买卖点","#e3a0ec"],div:["背驰","#ffaf76"],zone:["震荡点","#a9bbcb"],tmp:["未完成","#8896aa"]};
+const layers=["L0 笔","L1 走势","L2 走势","L3 走势"];
+const overlayDefs={fx:["分型","#a3b4ca"],bi:["笔",gold],seg:["L1",blue],high:["L2 / L3","#bd9aff"],zs:["中枢",teal],bs:["买卖点","#ff959a"],ext:["类买卖点","#e3a0ec"],div:["背驰","#ffaf76"],tmp:["未完成","#8896aa"]};
 let overlays={fx:false,bi:true,seg:true,high:true,zs:true,bs:true,ext:true,div:false,zone:false,tmp:true};
 function fit(canvas){
  const w=canvas.clientWidth,h=canvas.clientHeight,r=window.devicePixelRatio||1;

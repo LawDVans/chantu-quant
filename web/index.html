@@ -1,19 +1,20 @@
 <!DOCTYPE html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>缠图 · ChanDesk</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css">
-<script src="chart.js" defer></script><script src="intraday.js" defer></script><script src="app.js" defer></script><script src="details.js" defer></script><script src="hours.js" defer></script><script src="ashare.js" defer></script><script src="bitget.js" defer></script><script src="research.js" defer></script>
+<title>缠图 2.0 · 综合行情</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css">
+<script src="chart.js" defer></script><script src="intraday.js" defer></script><script src="app.js" defer></script><script src="details.js" defer></script><script src="hours.js" defer></script><script src="ashare.js" defer></script><script src="spot.js" defer></script><script src="research.js" defer></script>
 </head><body>
 <header>
- <div class="brand"><img src="icon.svg" width="33"><b>缠图</b><a href="lab.html" style="font-size:13px;color:#5addc8;text-decoration:none;white-space:nowrap">2.0 研究台 ↗</a></div>
- <nav><button data-page="view" class="active">行情分析</button><button data-page="scan">信号筛选</button><button data-page="test">策略回测</button></nav>
+ <div class="brand"><img src="icon.svg" width="33"><b>缠图</b><a href="lab.html" style="font-size:13px;color:#5addc8;text-decoration:none;white-space:nowrap" id="researchLink">研究台 ↗</a></div>
+ <nav><button data-page="view" class="active">综合行情</button><button data-page="scan">信号筛选</button><button data-page="test">策略回测</button></nav>
  <div class="tools"><button id="ashOpen">A 股数据</button><button id="settings"><i data-icon="sliders"></i>分析规则</button><button class="primary" id="add"><i data-icon="plus"></i>接入行情</button></div>
 </header>
 <main id="view">
  <aside>
   <div class="row listhead"><strong>行情列表</strong><span class="tag" id="cnt"></span><button id="star" title="只看自选">☆ 自选</button></div>
   <label class="search"><i data-icon="search"></i><input id="find" placeholder="搜索名称或代码"></label>
-  <div class="row small space"><select id="market" aria-label="选择市场"></select><span>收盘 / 涨跌幅</span></div>
+  <div class="row small space"><select id="market" aria-label="选择市场"></select><span id="priceHeading">收盘 / 涨跌幅</span></div>
+  <div id="marketState" role="status"></div>
   <div id="symbols"></div>
   <button class="wide" id="refreshList"><i data-icon="refresh"></i>刷新行情列表</button>
  </aside>
@@ -37,7 +38,7 @@
   <div class="box"><div class="row space"><strong>走势结构</strong><button id="detail">查看明细</button><select id="scope" aria-label="结构级别"></select></div><div id="structure"></div></div>
   <div class="box"><div class="row space"><strong>多周期观察</strong><small>笔级 · 已结束周期</small></div><div id="frames"></div></div>
   <div class="box history"><div class="row space"><strong>信号记录</strong><select id="anchor" aria-label="买卖点标注时间" title="切换图上买卖点的位置"><option value="extreme">标在极值</option><option value="confirm">标在确认</option></select><button id="export" title="导出全部确认信号"><i data-icon="down"></i>导出</button></div>
-    <div id="filters" class="group"><button class="active" data-kind="all">全部</button><button data-kind="base">三类点</button><button data-kind="more">扩展</button><button data-kind="note">监控日志</button></div>
+    <div id="filters" class="group"><button class="active" data-kind="all">全部</button><button data-kind="base">三类点</button><button data-kind="yellow">黄标</button><button data-kind="more">扩展</button><button data-kind="note">日志</button></div>
     <div id="events"></div>
   </div>
  </section>
@@ -56,7 +57,7 @@
  <div id="scanInfo"></div><div class="panel table" id="scanRows"><div class="empty">设置条件后开始扫描，点击匹配结果可查看对应图表。</div></div>
 </main>
 <main id="test" hidden class="workspace">
- <div class="row space"><div><h2>策略回测</h2><p id="testTitle"></p></div><button id="tradeExport"><i data-icon="down"></i>导出交易</button></div>
+ <div class="row space"><div><h2>策略回测</h2><p id="testTitle"></p><div id="pairs" class="row"><span>仅限币安现货</span><button data-pair="BTCUSDT">BTC / USDT</button><button data-pair="ETHUSDT">ETH / USDT</button><a href="period.html?deals" id="pairStudy">多周期回测 ↗</a></div></div><button id="tradeExport"><i data-icon="down"></i>导出交易</button></div>
  <div class="panel toolbar">
   <label>入场信号<select id="entry"></select></label><label>离场信号<select id="exit"></select></label>
   <label>结构级别<select id="testlevel"></select></label>
@@ -132,7 +133,7 @@
 </dialog>
 <dialog id="connect"><form id="new">
  <div class="row space"><h2>接入行情</h2><button type="button" class="dismiss">×</button></div>
- <label>数据来源<select id="provider"><option value="file">导入文件 · CSV</option><option value="custom">自定义行情 API · 读取配置文件</option><option value="ht-forward">同花顺 · A 股在线前复权</option><option value="ht-backward">同花顺 · A 股在线后复权</option><option value="tencent">腾讯证券 · 沪深股票及指数</option><option value="yahoo">Yahoo Finance · 股票 / 期货 / 外汇</option><option value="bitget-spot">Bitget · 现货实时行情</option><option value="bitget-usdt">Bitget · USDT 合约实时行情</option><option value="binance">Binance · 数字货币现货</option></select></label>
+ <label>数据来源<select id="provider"><option value="file">导入文件 · CSV</option><option value="custom">自定义行情 API · 读取配置文件</option><option value="ht-forward">同花顺 · A 股在线前复权</option><option value="ht-backward">同花顺 · A 股在线后复权</option><option value="tencent">腾讯证券 · 沪深股票及指数</option><option value="yahoo">Yahoo Finance · 股票 / 期货 / 外汇</option><option value="binance">Binance · 数字货币现货</option></select></label>
  <div id="filebox"><input id="file" type="file" multiple accept=".csv,.txt"><button type="button" id="sample">下载 CSV 样例</button></div>
  <div class="pair"><label>品种代码<input id="symbol" maxlength="28" placeholder="例如 AAPL"></label>
  <label>名称（可选）<input id="title" maxlength="30" placeholder="默认同代码"></label></div>
@@ -142,15 +143,13 @@
  <p id="guide"></p><div class="message" id="error"></div>
  <button class="primary wide" type="submit" id="submit">添加并查看</button>
 </form></dialog>
-<dialog id="config"><form id="options">
- <div class="row space"><h2>分析规则</h2><button type="button" class="dismiss">×</button></div>
- <label>成笔规则<select id="mode"><option value="strict">严格笔 · 顶底之间至少一根独立合并 K 线</option><option value="raw">新笔近似 · 顶底独立且极值跨度 ≥ 5 根原始 K 线</option><option value="fast">宽松笔 · 分型中心间隔 ≥ 2</option></select></label>
- <div class="pair"><label>力度计算<select id="power"><option value="macd">MACD 同向柱面积</option><option value="distance">价格振幅</option><option value="slope">每根平均斜率</option><option value="volume">平均成交量</option></select></label>
- <label>背驰比值上限<input id="threshold" type="number" min="0.1" max="1" step="0.01" required></label></div>
- <label class="check"><input type="checkbox" id="enhanced">量化增强 · 筛选和回测要求确认时 MACD 柱顺向变化</label>
- <p>主图按选中的层级标识信号。笔级为快速观察，线段级按特征序列确认，走势段及以上递归使用同一规则。中枢取起始三段交集，触边按仍在中枢处理。</p>
- <p>虚线与候选点会随行情延伸。图上标注极值发生位置，实际可用时间请看信号记录。行情分析仅用于研究，无下单接口。</p>
- <button class="primary wide" type="submit">应用并重新计算</button>
-</form></dialog>
+<dialog id="config">
+ <div class="row space"><h2>缠论 2.0 · 原著校准</h2><button class="dismiss" aria-label="关闭">×</button></div>
+ <p>所有市场使用同一算法。分型的第三根独立 K 线收盘后确认，反向成笔锁定端点。三段重叠形成中枢，内部具备完整中枢的走势可向上递归。</p>
+ <p>一类点结合趋势与动力衰减，二类点核对第一次回试，三类点核对离开后的回试。买点为红色，卖点为绿色。<strong class="yellow">黄色二买</strong> 低于对应一买，仅供观察。</p>
+ <p>切换 L0 至 L3 可复核不同结构层。极值位置用于回看，确认位置显示当时可见的级别。未收盘的币安 K 线只作预览。</p>
+ <p>币安 USDT 现货均可看盘，回测仅开放 BTC 和 ETH。A 股在行情接口配置.json 中选择数据源，列表中的本地日线按实际收盘日期显示。</p>
+ <a href="period.html">查看 BTC / ETH 多周期买卖点 ↗</a>
+</dialog>
 <div id="toast" role="status" hidden></div>
 </body></html>

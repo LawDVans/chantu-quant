@@ -4,7 +4,6 @@ import json
 import math
 import random
 import re
-import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import urlencode, quote
@@ -30,16 +29,9 @@ PRESETS=(
     ("yahoo","MSFT","微软","美股"),
     ("yahoo","GC=F","黄金期货","期货"),
     ("yahoo","CL=F","原油期货","期货"),
-    ("binance","BTCUSDT","BTC / USDT","数字货币"),
-    ("binance","ETHUSDT","ETH / USDT","数字货币"),
-    ("bitget-spot","BTCUSDT","BTC · Bitget 现货","数字货币"),
-    ("bitget-spot","ETHUSDT","ETH · Bitget 现货","数字货币"),
-    ("bitget-usdt","BTCUSDT","BTC · Bitget U本位","数字货币"),
-    ("bitget-usdt","ETHUSDT","ETH · Bitget U本位","数字货币"),
 )
 SOURCES={"tencent":"腾讯证券","binance":"Binance","yahoo":"Yahoo",
-         "ht-forward":"同花顺 · 在线前复权","ht-backward":"同花顺 · 在线后复权",
-         "bitget-spot":"Bitget 现货","bitget-usdt":"Bitget USDT 合约"}
+         "ht-forward":"同花顺 · 在线前复权","ht-backward":"同花顺 · 在线后复权"}
 BEIJING=timezone(timedelta(hours=8))
 
 def available():
@@ -56,8 +48,7 @@ def available():
     for provider,code,name,market in PRESETS:
         if any(k[:3]==(provider,code,"1d") for k in saved):
             continue
-        identity=provider+"-"+code if provider.startswith("bitget-") else code
-        yield dict(id="web-"+identity,name=name,market=market,code=code,provider=provider,
+        yield dict(id="web-"+code,name=name,market=market,code=code,provider=provider,
                    source=SOURCES[provider],base="1d",preset=True)
     yield from saved.values()
     yield dict(id="demo",name="模拟行情",market="示例",code="DEMO",source="离线生成",base="1m")
@@ -214,7 +205,7 @@ def demo():
 
 
 def request_json(url):
-    req=Request(url,headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) ChanDesk/1.0"})
+    req=Request(url,headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) ChanDesk/2.0"})
     with urlopen(req,timeout=10) as f:
         return json.loads(f.read(8_000_000))
 
@@ -293,14 +284,6 @@ def online(source,code,period):
                 continue
             bars.append(Bar(t,float(o),float(h),float(l),float(c),float(v)))
         return validate(bars),("前复权" if name=="qfqday" else "源站日线")+" · 北京时间 · 量按源站单位"
-    if source=="binance":
-        if period not in PERIODS or period in ("3mo","1y"):
-            raise ValueError("该源不提供此基础周期")
-        args=urlencode(dict(symbol=code,interval={"1mo":"1M","60m":"1h"}.get(period,period),limit=1000))
-        rows=request_json("https://data-api.binance.vision/api/v3/klines?"+args)
-        bars=[Bar(datetime.fromtimestamp(r[0]/1000,timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
-                  *map(float,r[1:6])) for r in rows if r[6]<1000*time.time()]
-        return validate(bars),"UTC · 已收盘"
     if source!="yahoo":
         raise ValueError("未知行情源")
     span={"1m":"5d","5m":"1mo","15m":"1mo","30m":"1mo","60m":"1y","1d":"10y","1w":"10y","1mo":"max"}.get(period)
@@ -355,13 +338,18 @@ def prepare(item,target=None,preview=None):
     elif key.startswith("file-"):
         bars=validate([Bar(*r) for r in json.loads((LOCAL/(key+".json")).read_text(encoding="utf8"))])
         note="已收盘输入"
-    elif item.get("provider") in ("bitget-spot","bitget-usdt"):
-        import bitget
-        if item.get("hours",{}).get("kind","auto") not in ("auto","day"):
-            raise ValueError("Bitget 按 UTC+8 全天交易，请使用自动时段")
+    elif item.get("provider")=="binance":
+        from market import binance
+        if item.get("hours",{}).get("kind","auto")!="auto":
+            raise ValueError("币安现货按 UTC+8 全天交易，请使用自动时段")
         base=target
-        bars,note=bitget.load(item,target,preview)
-    elif key.startswith("ash-") or item.get("provider") in ("ht-forward","ht-backward"):
+        bars,meta=binance.snapshot(item["code"],target)
+        if preview is not None:
+            preview.update(meta)
+        note="币安现货 · UTC+8"
+        if meta["gap"]:
+            note+=" · 已按缺口截取连续行情"
+    elif item.get("provider") in ("hithink","ht-forward","ht-backward"):
         if PERIODS[target]<1440:
             raise ValueError("同花顺公开接口只提供 A 股日线，请切换到有分钟行情的数据源")
         import ashare, hithink
@@ -373,7 +361,7 @@ def prepare(item,target=None,preview=None):
             direction=item["provider"][3:]
             bars=hithink.history(item["code"],direction)
             note="同花顺 · "+("前复权" if direction=="forward" else "后复权")+" · 成交量为股"
-    elif key.startswith("web-"):
+    elif key.startswith(("web-","ash-")):
         cfg=connectors.settings().get(market)
         source=item["provider"]
         if cfg:

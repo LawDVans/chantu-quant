@@ -5,7 +5,7 @@ $("detailTabs").innerHTML=detailTabs.map((v,i)=>'<button data-k="'+i+'">'+v+'</b
 function openDetails(kind){
  if(!D)return;
  detailType=kind;
- const k=+$("scope").value,t=i=>D.bars[i].t;
+ const k=+$("scope").value,t=i=>D.bars[i].t,close=i=>D.meta.closedAt[i];
  const title=kind===4?layers[k]+"中枢":detailTabs[kind];
  $("detailName").textContent=D.item.name+" · "+periods[D.period]+" · "+title;
  activate("#detailTabs",$("detailTabs").children[kind]);
@@ -14,18 +14,18 @@ function openDetails(kind){
   const pts=D.layers[kind];
   detailHeads=["序号","方向","起点","起价","终点","终价","幅度","确认时间","确认依据"];
   for(let j=pts.length-1;j>0;j--){
-   const a=pts[j-1],b=pts[j];
+   const a=pts[j-1],b=pts[j];if(b.note==="递归断点")continue;
    const reason=kind===0?"分型中心间隔 "+(b.k-a.k)+" 根":b.note;
-   rows.push({cols:[j,b.d>0?"向上":"向下",t(a.i),fmt(a.p),t(b.i),fmt(b.p),pct(a.p?(b.p-a.p)/Math.abs(a.p):null),t(b.at),reason],
+   rows.push({cols:[j,b.d>0?"向上":"向下",t(a.i),fmt(a.p),t(b.i),fmt(b.p),pct(a.p?(b.p-a.p)/Math.abs(a.p):null),close(b.at),reason],
     target:{i:b.i,at:b.at,from:a.i,p0:a.p,p1:b.p,layer:kind}})
   }
-  $("detailHelp").textContent=(kind===0?"笔端点在下一次有效反向成笔时锁定。":"特征序列分型用下一级已确认端点计算。存在缺口时还要等待反向证据。")+" 点击行可在图上核对起点、终点和确认时间。";
+  $("detailHelp").textContent=(kind===0?"笔端点在下一次有效反向成笔时锁定。":"每段上级走势须包含完整下级中枢。递归断点两端不连线。")+" 点击行可在图上核对起点、终点和确认时间。";
  }else if(kind===4){
   detailHeads=["序号","起点","形成确认","ZG 上沿","ZD 下沿","GG 最高","DD 最低","段数","状态","离开确认"];
   const zones=D.zones.filter(z=>z.level===k);
   for(let j=zones.length-1;j>=0;j--){
    const z=zones[j];
-   rows.push({cols:[j+1,t(z.i),t(z.at),fmt(z.zg),fmt(z.zd),fmt(z.gg),fmt(z.dd),z.n,z.state,z.brokenAt?t(z.brokenAt):"—"],
+   rows.push({cols:[j+1,t(z.i),close(z.at),fmt(z.zg),fmt(z.zd),fmt(z.gg),fmt(z.dd),z.n,z.state,z.brokenAt?close(z.brokenAt):"—"],
     target:{i:z.i,at:z.at,zoneBox:z}})
   }
   $("detailHelp").textContent="取当前结构级别最初三段的重叠区间。外沿会随延伸更新。点击行可查看中枢对应的价格区间。";
@@ -33,9 +33,9 @@ function openDetails(kind){
   detailHeads=["序号","类型","极值时间","极值价","合并 K 线高","合并 K 线低","确认时间","力度"];
   for(let j=D.fx.length-1;j>=0;j--){
    const f=D.fx[j];
-   rows.push({cols:[j+1,f.d>0?"顶分型":"底分型",t(f.i),fmt(f.p),fmt(f.hi),fmt(f.lo),t(f.at),f.note],target:{i:f.i,at:f.at,p1:f.p}})
+   rows.push({cols:[j+1,f.d>0?"顶分型":"底分型",t(f.i),fmt(f.p),fmt(f.hi),fmt(f.lo),close(f.at),f.note],target:{i:f.i,at:f.at,p1:f.p}})
   }
-  $("detailHelp").textContent="分型形成后等待下一根独立 K 线锁定。分型通过成笔条件后才会成为笔端点。";
+  $("detailHelp").textContent="第三根独立 K 线收盘时确认分型。分型通过成笔条件后才会成为笔端点。";
  }
  detailRows=rows;
  $("saveDetails").disabled=!rows.length;

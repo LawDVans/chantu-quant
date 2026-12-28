@@ -26,6 +26,14 @@ def check(code, period):
         raise ValueError("2.0 仅支持 BTCUSDT 和 ETHUSDT 现货及指定周期")
 
 
+def check_market(code,period):
+    if period not in WIRE:
+        raise ValueError("币安行情周期无效")
+    if code not in SYMBOLS:
+        from market.spot import check as check_spot
+        check_spot(code)
+
+
 def parse(row):
     t, close = int(row[0]), int(row[6])
     o,h,l,c,v = map(float, row[1:6])
@@ -36,7 +44,7 @@ def parse(row):
 
 
 def request(code, period, n, **kwargs):
-    check(code, period)
+    check_market(code, period)
     query = urlencode(dict(symbol=code, interval=WIRE[period], timeZone="8", limit=n, **kwargs))
     rows = feeds.request_json(BASE+"klines?"+query)
     if not isinstance(rows,list):
@@ -123,7 +131,7 @@ def calendar(rows, live, period):
 
 
 def snapshot(code,period,n=5000,first=0,offline=False):
-    check(code,period)
+    check_market(code,period)
     if n not in WINDOWS or not 0<=first<10**13:
         raise ValueError("历史范围无效")
     now = 10**13 if offline else int(feeds.request_json(BASE+"time")["serverTime"])
@@ -141,6 +149,6 @@ def snapshot(code,period,n=5000,first=0,offline=False):
     def bar(r):
         return Bar(stamp(r[0]),*r[2:])
     return [bar(r) for r in rows],dict(
-        first=rows[0][0],symbol=code,period=period,wire=WIRE[period],offline=offline,gap=gap,
+        first=rows[0][0],symbol=code,period=period,wire=WIRE[period],offline=offline,gap=gap,serverTime=now,
         closedAt=[stamp(r[1]+1) for r in rows],
         live=dict(start=live[0],end=live[1]+1,bar=asdict(bar(live))) if live else None)

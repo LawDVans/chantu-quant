@@ -34,11 +34,12 @@ def force(bars, osc, a: Point, b: Point):
     area = sum(max(0.,b.d*osc[i][2]) for i in range(a.i+1,b.i+1))
     half = n//2
     change = None
+    scale=abs(a.p) or distance or 1.
     if half:
         middle = bars[a.i+half].c
-        change = (b.d*((b.p-middle)/(n-half)-(middle-a.p)/half))/a.p
-    return dict(move=distance/a.p, speed=distance/a.p/n, efficiency=distance/max(travel,distance,1e-12),
-                volume=sum(x.v for x in path)/n, macd=area/a.p, acceleration=change)
+        change = (b.d*((b.p-middle)/(n-half)-(middle-a.p)/half))/scale
+    return dict(move=distance/scale, speed=distance/scale/n, efficiency=distance/max(travel,distance,1e-12),
+                volume=sum(x.v for x in path)/n, macd=area/scale, acceleration=change)
 
 
 def compare(bars,osc,a,b,c,d,seen):

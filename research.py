@@ -50,12 +50,12 @@ def backtest(data, opts):
                 cash-=cost
                 position=dict(i=i,start=b["t"],startDay=b.get("tradingDay",b["t"][:10]),
                               entry=price*(1+slip),signal=pending["label"],
-                              kind=pending["kind"],confirmed=bars[i-1]["t"],cost=cost,level=pending["level"])
+                              kind=pending["kind"],confirmed=pending.get("confirmed",bars[i-1]["t"]),cost=cost,level=pending["level"])
             else:
                 realized=price*(1-slip)*(1-fee)*shares
                 cash+=realized
                 trades.append(dict(position,end=b["t"],endDay=b.get("tradingDay",b["t"][:10]),exit=price*(1-slip),
-                                   trigger=pending["label"],sellAt=bars[i-1]["t"],
+                                   trigger=pending["label"],sellAt=pending.get("confirmed",bars[i-1]["t"]),
                                    ret=realized/position["cost"]-1,hold=i-position["i"]))
                 shares=0.
                 position=None

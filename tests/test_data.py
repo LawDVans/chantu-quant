@@ -39,9 +39,6 @@ class Data(unittest.TestCase):
             f.aggregate(bars,"1w","1mo")
 
     def test_market_adapters(self):
-        rows=[[1000*k,"1","2","0.5","1","26",1000*(k+1)] for k in range(3)]
-        with patch.object(f,"request_json",return_value=rows),patch.object(f.time,"time",return_value=2.5):
-            self.assertEqual(len(f.online("binance","BTCUSDT","5m")[0]),2)
         with self.assertRaises(ValueError):
             f.online("yahoo","bad/code","1d")
         q={k:[1,1,1] for k in ["open","high","low","close"]}
@@ -73,7 +70,8 @@ class Application(unittest.TestCase):
         self.assertEqual(app.dispatch("/api/quotes",dict(ids=[key]))[key]["close"],4)
         v=app.dispatch("/api/analyze",dict(id=key))
         opts=dict(id=key,strategy={},revision=v["revision"])
-        self.assertEqual(app.dispatch("/api/analyze",opts)["count"],0)
+        with self.assertRaisesRegex(ValueError,"BTCUSDT"):
+            app.dispatch("/api/analyze",opts)
         opts["revision"]="old"
         with self.assertRaises(ValueError):
             app.dispatch("/api/analyze",opts)

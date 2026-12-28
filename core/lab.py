@@ -56,6 +56,7 @@ def frozen(code,period):
 
 def run(body):
     code,period=body.get("symbol","BTCUSDT"),body.get("period","60m")
+    check(code,period)
     if body.get("example"):
         period="1m"
         bars,meta=pair_example(code)

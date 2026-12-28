@@ -16,7 +16,7 @@ ALIASES=(("time","timestamp","date","datetime","dt","t","ts","open_time","openti
          ("open","o","开盘","开盘价"),("high","h","最高","最高价"),("low","l","最低","最低价"),
          ("close","c","收盘","收盘价"),("volume","vol","v","成交量"))
 
-def settings():
+def configuration():
     if not CONFIG.exists():
         return {}
     try:
@@ -25,14 +25,38 @@ def settings():
         raise ValueError("行情接口配置.json 读取失败，请检查 UTF-8、双引号和逗号") from exc
     if not isinstance(config,dict):
         raise ValueError("行情接口配置.json 最外层须为市场名称和配置的对象")
+    return config
+
+
+def ashare_source():
+    cfg=configuration().get("A股") or {}
+    if isinstance(cfg,str):
+        return "custom"
+    if not isinstance(cfg,dict):
+        raise ValueError("请检查 A 股行情配置")
+    source=cfg.get("source","auto")
+    active=cfg.get("enabled",True) and str(cfg.get("url","")).strip()
+    if source=="auto":
+        return "custom" if active else "auto"
+    if source not in ("custom","tencent","hithink"):
+        raise ValueError("A股 source 可选 auto、hithink、tencent 或 custom")
+    if source=="custom" and not active:
+        raise ValueError("已选择 A 股自定义源，请填写 url 并启用")
+    return source
+
+
+def settings():
+    config=configuration()
     active={}
     for market,value in config.items():
-        if market.startswith("_") or not value:
+        if market.startswith("_") or market=="数字货币" or not value:
             continue
         if isinstance(value,str):
             value={"url":value}
         if not isinstance(value,dict):
             raise ValueError("市场配置请填写网址或 JSON 对象")
+        if market=="A股" and value.get("source","auto") not in ("auto","custom"):
+            continue
         if value.get("enabled",True) and str(value.get("url","")).strip():
             active[market]=value
     return active
@@ -76,13 +100,14 @@ def _endpoint(cfg,code,period,market):
     limit=int(cfg.get("limit",1000))
     if not 2<=limit<=feeds.MAX_BARS:
         raise ValueError("行情接口 limit 请设在 2 至 60000 之间")
-    ticker=re.sub(r"^(SH|SZ)(?=\d{6}$)","",code,flags=re.I) if market=="A股" else code
+    ticker=re.sub(r"^(SH|SZ|BJ)(?=\d{6}$)|(?<=^\d{6})\.(SH|SZ|BJ)$","",code,flags=re.I) if market=="A股" else code
     now=int(datetime.now(timezone.utc).timestamp())
     values=dict(symbol=code,code=ticker,symbol_lower=code.lower(),symbol_upper=code.upper(),
                 market=market,period=period,interval=(cfg.get("intervals") or {}).get(period,period),
                 limit=limit,api_key=secret,end=now,end_ms=now*1000,
                 start=now-limit*60*feeds.PERIODS[period])
     values["start_ms"]=values["start"]*1000
+    values["cn_symbol"]=cn_symbol(code)
     def substitute(v,encode=False):
         if isinstance(v,dict):
             return {k:substitute(x) for k,x in v.items()}
@@ -132,12 +157,16 @@ def rows_from(obj):
     return []
 
 
+def cn_symbol(code):
+    return re.sub(r"^(\d{6})\.(SH|SZ|BJ)$",r"\2\1",code,flags=re.I).lower()
+
+
 def convert(cfg,raw,period,code):
     if cfg.get("format","json").lower()=="csv":
         bars=feeds.read_csv(raw)
     else:
         root=json.loads(raw.decode("utf-8-sig"))
-        path=cfg.get("rows_path","").replace("{symbol}",code).replace("{symbol_lower}",code.lower())
+        path=cfg.get("rows_path","").replace("{symbol}",code).replace("{symbol_lower}",code.lower()).replace("{cn_symbol}",cn_symbol(code))
         rows=pick(root,path) if path else rows_from(root)
         if not isinstance(rows,list) or not rows:
             raise ValueError("未找到 K 线数组，请检查行情权限、品种代码与 rows_path")

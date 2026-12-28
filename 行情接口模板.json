@@ -2,7 +2,10 @@
   "_说明": "按市场填写 url，留空用内置源。保存后在网页刷新。url 可用 {symbol}、{symbol_lower}、{code}、{interval}、{limit}、{api_key}。接口示例见 行情接口说明.md。",
   "_密钥": "api_key 留空可用公开接口。有值时默认发 X-API-Key。若需其他认证，请在 headers、params 或 url 中使用 {api_key}。",
   "_格式": "默认解析 JSON，末根按未收盘剔除。确认全部已收盘可将 drop_last 改为 false。",
+  "_A股": "source 可填 auto（有 url 时使用自定义接口，否则优先本地日线）、hithink（同花顺本地日线）、tencent（沪深）、custom（自定义 url）。",
+  "_数字货币": "固定使用币安公开 USDT 现货，无需密钥。",
   "A股": {
+    "source": "auto",
     "url": "",
     "api_key": "",
     "method": "GET",
@@ -48,21 +51,6 @@
     "drop_last": true
   },
   "期货": {
-    "url": "",
-    "api_key": "",
-    "method": "GET",
-    "headers": {},
-    "params": {},
-    "intervals": {},
-    "limit": 1000,
-    "rows_path": "",
-    "fields": {},
-    "format": "json",
-    "timestamp": "start",
-    "offset_minutes": 0,
-    "drop_last": true
-  },
-  "数字货币": {
     "url": "",
     "api_key": "",
     "method": "GET",

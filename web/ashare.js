@@ -44,7 +44,7 @@
   $("ashLookup").disabled=true;result.textContent="正在读取…";
   try{
    if(["forward","backward"].includes(v)){
-    const d=await api("add",{provider:"ht-"+v,code:code.value,market:"A股",base:"1d",withData:true,rules});
+    const d=await api("add",{provider:"ht-"+v,code:code.value,market:"A股",base:"1d",withData:true});
     if(token!==revision)return;
     await catalog();navigate("view");panel.close();await show(d.item.id,null,false,null,d);
     return;
@@ -91,12 +91,7 @@
  $("ashUse").onclick=async e=>{
   e.stopPropagation();
   panel.close();navigate("view");
-  $("find").value="";focusOnly=false;$("star").classList.remove("active");$("market").value="ashare";
-  $("universe").value="ashare";symbols();
-  if(D?.item.provider!=="hithink"){
-   const stock=items.find(i=>i.id==="ash-600519.SH")||items.find(i=>i.provider==="hithink"&&i.n>1);
-   if(stock)await show(stock.id,"1d");
-  }
+  await changeMarket("A股");
   if(window.innerWidth<=1130)document.querySelector("aside").classList.add("show");
  };
  $("ashFull").onclick=()=>status("full");

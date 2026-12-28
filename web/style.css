@@ -113,3 +113,24 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:right;
 .gapList{margin-top:12px;font-size:12px;color:#b5c2d3}.gapList summary{color:var(--gold);cursor:pointer}
 .gapList div{padding-top:6px}
 
+
+#marketState{font-size:11px;line-height:1.5;color:var(--dim);padding:0 15px 8px;overflow-wrap:anywhere}
+#marketState:empty{display:none}
+#market{max-width:52%}
+#pairs{gap:10px;flex-wrap:wrap;margin:10px 0}
+#pairs span{color:var(--dim);font-size:13px}
+#pairs button{border:1px solid var(--line)}
+#pairs .active,#pairs a,#config a{color:var(--cyan);text-decoration:none}
+#pairs .active{background:#163735}
+#filters button{padding:5px 6px}
+#events .yellow,.yellow{color:#ffda44}
+#events .badge.yellow{background:#433512}
+#events .badge{white-space:nowrap}
+#events .event .row{flex-wrap:wrap;gap:3px}
+#config p{line-height:1.8}
+#symbols [data-spot]{flex:none;text-align:right;font-variant-numeric:tabular-nums}
+#symbols [data-spot] span{font-size:13px}
+#priceHeading{white-space:nowrap}
+@media(max-width:1360px){#symbols [data-spot] span{font-size:12px}.symbol{padding:10px 8px}.symbol b{font-size:13px}aside .row{padding:0 9px}.search{margin:0 9px}#marketState{padding:0 10px 6px}}
+@media(max-width:880px){.brand{width:auto}.brand a{font-size:12px!important}header{gap:7px}}
+@media(max-width:700px){.brand img{width:25px}.brand{gap:5px}header{padding-inline:7px}header .tools{gap:2px}header .tools button{padding:5px 4px}#board .tools{max-width:100%}#source{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#total{flex:none}}

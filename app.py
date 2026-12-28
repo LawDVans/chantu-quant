@@ -10,23 +10,25 @@ import threading
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import astuple
+from http.client import HTTPConnection,HTTPException
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 import uuid
 
-import engine
+from core.structure import analyze
+from core.labels import tag_lab
 import feeds
 import connectors
 import trading_hours
 import ashare
 import hithink
-import bitget
 from core import lab
-from market import binance
+from market import binance,spot
 from research import backtest
 
 STATIC=feeds.BASE/"web"
+INSTANCE=hashlib.sha256(str(feeds.BASE.resolve()).casefold().encode()).hexdigest()[:20]
 NESTED_REPORT=feeds.BASE/"交付"/"次级别二买研究"/"次级别与二买类型.html"
 PAIR_REPORT=feeds.BASE/"交付"/"本级二买次级一卖"/"本级二买次级一卖.html"
 data_lock=threading.Lock()
@@ -71,6 +73,11 @@ def register(body):
     if base not in feeds.PERIODS:
         raise ValueError("未知周期")
     code=safe_name(body["code"]) if provider=="file" else str(body["code"]).strip()
+    if provider=="binance":
+        code=code.replace("/","").upper()
+        spot.check(code)
+        item=spot.instrument(code,base)
+        return compute(item,{}) if body.get("withData") else item
     if provider!="file" and not re.fullmatch(r"[A-Za-z0-9.^=_:/-]{1,28}",code):
         raise ValueError("请输入有效的品种代码")
     name=safe_name(body.get("name","")) or code
@@ -91,20 +98,13 @@ def register(body):
         market=safe_name(body.get("market","其他"))
         if provider!="custom":
             code=code.upper()
-            if provider in bitget.KINDS:
-                code=bitget.symbol(code)
-                market="数字货币"
-                if not body.get("name"):
-                    name=code+" · "+source
-            elif provider in ("ht-forward","ht-backward"):
+            if provider in ("ht-forward","ht-backward"):
                 code=hithink.symbol(code)
                 market="A股"
                 if feeds.PERIODS[base]<1440:
                     raise ValueError("同花顺公开接口只支持日线及以上周期")
                 if not body.get("name"):
                     name=ashare.manifest()[1].get("ash-"+code,{}).get("name",code)
-            elif provider=="binance":
-                market="数字货币"
             elif provider=="tencent" or code.endswith((".SS",".SZ")):
                 market="A股"
             elif code.endswith(".HK"):
@@ -116,6 +116,8 @@ def register(body):
         if provider=="custom" and not connectors.settings().get(market):
             raise ValueError("请先在行情接口配置.json 填写该市场的 url 并保存")
         key="web-"+hashlib.sha256((provider+"/"+market+"/"+code+"/"+base).encode()).hexdigest()[:20]
+    if market=="数字货币" and provider!="file":
+        raise ValueError("数字货币使用币安现货，请直接在行情列表搜索交易对")
     item=dict(id=key,provider=provider,name=name,code=code,base=base,market=market,source=source)
     item["hours"]=trading_hours.normalize(saved_hours().get(key))
     preview=None
@@ -140,27 +142,91 @@ def summarize(data):
         trend={"上破":"向上离开","下破":"向下离开"}.get(z["state"],{0:"中枢震荡",1:"上升结构",-1:"下降结构"}[z["trend"]])
     sig=next((s for s in reversed(data["signals"]) if s["level"]==0 and s["pass"] and s["kind"] in ("1","2","3")),None)
     return dict(trend=trend,total=len(b),last=b[-1]["t"],price=b[-1]["c"],
-                recent=sig and dict(sig,when=b[sig["at"]]["t"]))
+                recent=sig and dict(sig,when=sig.get("confirmed",b[sig["at"]]["t"])))
 
 
-def read_rules(body):
-    opts=body.get("rules",{})
-    return dict(mode=opts.get("mode","strict"),power=opts.get("power","macd"),
-                enhanced=bool(opts.get("enhanced")),threshold=float(opts.get("threshold",1)))
+def stock_item(stock,source):
+    if source in ("auto","hithink"):
+        return stock
+    code=stock["code"]
+    if source=="tencent":
+        if code.endswith(".BJ"):
+            return None
+        code=code[-2:]+code[:6]
+    return dict(id=stock["id"],name=stock["name"],market="A股",base="1d",
+                code=code,provider=source,source=feeds.SOURCES.get(source,"配置接口"))
+
+
+def instruments(keys=None):
+    """Keep one configured A-share universe. A saved file keeps its own bars."""
+    prefs=saved_hours()
+    items={}
+    requested=set(keys) if keys is not None else None
+    def add(item):
+        if item and (requested is None or item["id"] in requested):
+            items[item["id"]]=dict(item,hours=trading_hours.normalize(prefs.get(item["id"])))
+    need_stocks=requested is None or any(k.startswith("ash-") for k in requested)
+    if need_stocks:
+        stocks=ashare.manifest()[1]
+        try:
+            source=connectors.ashare_source()
+        except ValueError:
+            if requested is not None:
+                raise
+            source="unavailable"
+            stocks={}
+        for key in (stocks if requested is None else requested):
+            if key in stocks:
+                add(stock_item(stocks[key],source))
+    if requested is None or any(not k.startswith("ash-") for k in requested):
+        for item in feeds.available():
+            if item["market"]=="数字货币" and item.get("provider")!="file":
+                continue
+            if requested is None and item["market"]=="A股" and item.get("provider")!="file":
+                if source=="unavailable":
+                    continue
+                if item.get("preset") and (stocks or source=="hithink"):
+                    continue
+                if item.get("provider") in ("ht-forward","ht-backward"):
+                    continue
+                if stocks:
+                    try:
+                        if "ash-"+hithink.symbol(item["code"]) in stocks:
+                            continue
+                    except ValueError:
+                        pass
+                if source=="hithink" or source=="tencent" and item["provider"]!="tencent":
+                    continue
+                if source=="custom":
+                    item=dict(item,provider="custom",source="配置接口")
+            add(item)
+    if requested:
+        codes=[key[4:] for key in requested if key.startswith("web-") and spot.allowed(key[4:])]
+        if codes:
+            available=set(spot.directory()["symbols"])
+            for code in codes:
+                if code in available:
+                    item=spot.instrument(code)
+                    items[item["id"]]=item
+    return items
 
 
 def compute(item,body):
     target=body.get("period") or item["base"]
     if target not in feeds.PERIODS:
         raise ValueError("周期无效")
+    if "strategy" in body and (item.get("provider")!="binance" or item["code"] not in binance.SYMBOLS):
+        raise ValueError("仅开放币安 BTCUSDT 和 ETHUSDT 现货回测")
     preview={}
     bars,note,plan,hours=feeds.prepare(item,target,preview=preview)
-    rules=read_rules(body)
+    rules="calibrated-v2"
     context=(item["id"],target,rules,hours["windows"],hours["closed"],hours["roll"],hours["selected"])
     revision=hashlib.sha256(repr((context,bars)).encode("utf8")).hexdigest()[:24]
     if "revision" in body and body["revision"]!=revision:
         raise ValueError("行情、时段或分析规则已更新，请刷新行情后重新回测")
-    data=engine.analyze(bars,**rules)
+    data=analyze(bars,calibrated=True)
+    meta=preview or {"period":target,"closedAt":[b.t for b in bars]}
+    tag_lab(data,meta)
     trading_hours.label_bars(data["bars"],plan,feeds.PERIODS[target]<1440,hours)
     if "strategy" in body:
         return backtest(data,body["strategy"])
@@ -176,7 +242,7 @@ def compute(item,body):
                     and (group=="*" or s["kind"] in group.split(",")))
         hit=next((s for s in reversed(data["signals"]) if accepts(s)),None)
         if hit:
-            m.update(hit=dict(hit,date=bars[hit["at"]].t,turn=bars[hit["i"]].t,
+            m.update(hit=dict(hit,date=hit["confirmed"],turn=bars[hit["i"]].t,
                               tradingDay=data["bars"][hit["at"]]["tradingDay"],
                               age=len(bars)-1-hit["at"]))
         return dict(item=item,period=target,**m)
@@ -190,11 +256,11 @@ def compute(item,body):
             continue
         if len(hi)<12:
             break
-        levels.append(dict(period=p,**summarize(engine.analyze(hi,**rules))))
+        levels.append(dict(period=p,**summarize(analyze(hi,calibrated=True))))
         if len(levels)==3:
             break
-    return dict(**data,item=item,note=note,period=target,mode=rules["mode"],revision=revision,hours=hours,
-                summary=summarize(data),higher=levels,live=preview or None)
+    return dict(**data,item=item,note=note,period=target,mode=rules,meta=meta,revision=revision,hours=hours,
+                summary=summarize(data),higher=levels,live=preview.get("live"))
 
 
 def message(exc):
@@ -210,12 +276,22 @@ def message(exc):
 
 
 def dispatch(route,body):
+    if route=="/api/spot/catalog":
+        return spot.listing(body.get("refresh") is True)
+    if route=="/api/spot/quotes":
+        return spot.quotes()
+    if route=="/api/spot/latest":
+        code,period=body["symbol"],body["period"]
+        spot.check(code)
+        _,meta=binance.snapshot(code,period,1000)
+        return dict(live=meta["live"],serverTime=meta["serverTime"])
     if route=="/api/lab/periods":
         from core.periods import api
         return api(body)
     if route=="/api/lab":
         return dict(lab.run(body),hasNestedReport=NESTED_REPORT.is_file(),hasPairReport=PAIR_REPORT.is_file())
     if route=="/api/lab/quote":
+        binance.check(body["symbol"],body["period"])
         _,meta=binance.snapshot(body["symbol"],body["period"],1000)
         return meta["live"]
     if route=="/api/ashare/status":
@@ -232,23 +308,12 @@ def dispatch(route,body):
         return {k:dict(name=v[0],windows=v[1],roll=v[2]) for k,v in trading_hours.PRESETS.items()}
     if route=="/api/providers":
         return {market:list(cfg.get("intervals") or {}) for market,cfg in connectors.settings().items()}
+    if route=="/api/ashare/source":
+        return dict(source=connectors.ashare_source())
     if route=="/api/add":
         return register(body)
-    prefs=saved_hours()
     incoming=body.get("ids",[]) if route in ("/api/scan","/api/quotes") else [body.get("id","")]
-    items={}
-    if route=="/api/list" or not all(k.startswith("ash-") for k in incoming):
-        items={k["id"]:dict(k,hours=trading_hours.normalize(prefs.get(k["id"]))) for k in feeds.available()}
-    if route=="/api/list" or any(k.startswith("ash-") for k in incoming):
-        stocks=ashare.manifest()[1]
-        for k in (stocks if route=="/api/list" else incoming):
-            if k in stocks:
-                items[k]=dict(stocks[k],hours=trading_hours.normalize(prefs.get(k)))
-    if route=="/api/bitget/latest":
-        item=items[body["id"]]
-        if item.get("provider") not in bitget.KINDS:
-            raise ValueError("请选择 Bitget 品种")
-        return bitget.quote(item,body["period"])
+    items=instruments(None if route=="/api/list" else incoming)
     if route=="/api/hours":
         item=items[body["id"]]
         action=body.get("action","preview")
@@ -300,7 +365,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length",str(len(content)))
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Content-Type-Options","nosniff")
-        self.send_header("Content-Security-Policy","default-src 'self'; connect-src 'self' wss://ws.bitget.com/v3/ws/public wss://data-stream.binance.vision; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header("Content-Security-Policy","default-src 'self'; connect-src 'self' wss://data-stream.binance.vision; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
         self.end_headers()
         self.wfile.write(content)
 
@@ -313,13 +378,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path=urlsplit(self.path).path
+        if path=="/api/instance" and self.valid():
+            self.send_body(INSTANCE.encode(),"text/plain")
+            return
         types={"/":"text/html","/style.css":"text/css","/app.js":"text/javascript","/chart.js":"text/javascript","/icon.svg":"image/svg+xml"}
         types["/research.js"]="text/javascript"
         types["/details.js"]="text/javascript"
         types["/intraday.js"]="text/javascript"
         types["/hours.js"]="text/javascript"
         types["/ashare.js"]="text/javascript"
-        types["/bitget.js"]="text/javascript"
+        types["/spot.js"]="text/javascript"
         types["/second.js"]="text/javascript"
         types["/nested.js"]="text/javascript"
         types["/adjacent.js"]="text/javascript"
@@ -358,11 +426,27 @@ class Handler(BaseHTTPRequestHandler):
         self.send_body(enc)
 
 
+def same_instance(port):
+    conn=HTTPConnection("127.0.0.1",port,timeout=.7)
+    try:
+        conn.request("GET","/api/instance")
+        response=conn.getresponse()
+        return response.status==200 and response.read(21)==INSTANCE.encode()
+    except (HTTPException,OSError):
+        return False
+    finally:
+        conn.close()
+
+
+class LocalServer(ThreadingHTTPServer):
+    # On Windows address reuse can leave two listeners serving different builds.
+    allow_reuse_address=os.name!="nt"
+
+
 def main():
     pa=argparse.ArgumentParser()
     pa.add_argument("--port",type=int,default=8765)
     pa.add_argument("--no-browser",action="store_true")
-    pa.add_argument("--lab",action="store_true")
     args=pa.parse_args()
     try:
         feeds.LOCAL.mkdir(exist_ok=True,parents=True)
@@ -370,12 +454,16 @@ def main():
     except OSError:
         pass
     try:
-        server=ThreadingHTTPServer(("127.0.0.1",args.port),Handler)
+        server=LocalServer(("127.0.0.1",args.port),Handler)
     except OSError:
-        server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+        if args.port and same_instance(args.port):
+            url=f"http://127.0.0.1:{args.port}/"
+            print("ChanDesk  "+url+"   already running",flush=True)
+            if not args.no_browser:
+                webbrowser.open(url)
+            return
+        server=LocalServer(("127.0.0.1",0),Handler)
     url=f"http://127.0.0.1:{server.server_port}/"
-    if args.lab:
-        url+="lab.html"
     print("ChanDesk  "+url+"   Ctrl+C to stop",flush=True)
     if not args.no_browser:
         webbrowser.open(url)

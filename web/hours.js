@@ -44,7 +44,7 @@ $("hoursButton").onclick=async()=>{
  if(!items.length)return toast("请先读取行情列表");
  try{
   if(!hourOptions)hourOptions=await api("hour-options");
-  $("hoursSymbol").innerHTML=items.map(i=>opt(i.id,i.name+" · "+i.code)).join("");
+  $("hoursSymbol").innerHTML=items.filter(i=>i.provider!=="binance").map(i=>opt(i.id,i.name+" · "+i.code)).join("");
   $("hoursKind").innerHTML=opt("auto","自动匹配")+Object.entries(hourOptions).map(([k,v])=>opt(k,v.name)).join("")+opt("custom","自定义时段");
   $("hoursSymbol").value=D?.item.id||items[0].id;
   setupHours();hourPanel.showModal()
@@ -64,7 +64,7 @@ async function applyHours(action){
  hoursBusy=true;btn.textContent="处理中…";
  const controls=Array.from($("hoursForm").elements);controls.forEach(el=>el.disabled=true);
  try{
-  const result=await api("hours",{id:item.id,period,rules,action,hours:hoursValue()});
+  const result=await api("hours",{id:item.id,period,action,hours:hoursValue()});
   if(action==="preview"){renderDays(result);return}
   item.hours=action==="reset"?{kind:"auto"}:result.hours.selected;
   hourPanel.close();

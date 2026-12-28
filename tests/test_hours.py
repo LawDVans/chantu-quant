@@ -143,8 +143,9 @@ class ApiSessions(unittest.TestCase):
         self.assertEqual(d["bars"][555]["t"],"2026-12-18 21:00:00")
         self.assertEqual(d["higher"][0]["total"],370)
         self.assertEqual(d["revision"],app.dispatch("/api/analyze",dict(id=self.key))["revision"])
-        report=app.dispatch("/api/analyze",dict(id=self.key,revision=d["revision"],strategy={}))
-        self.assertEqual(report["tradingDays"],2)
+        self.assertEqual(d["hours"]["days"],2)
+        with self.assertRaisesRegex(ValueError,"BTCUSDT"):
+            app.dispatch("/api/analyze",dict(id=self.key,revision=d["revision"],strategy={}))
         with self.assertRaises(ValueError):
             app.dispatch("/api/analyze",dict(id=self.key,revision=current["revision"],strategy={}))
         f=dict(level=-1,age=4000,group="*",side="")

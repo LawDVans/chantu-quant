@@ -180,7 +180,7 @@ async function load(append=false,subFetch=false){
   if(subFetch){$("wait").textContent="正在补取回调内部的一分钟行情…";$("childTools").hidden=true}
   const data=await request("",{...opts,subFetch});
   if(id!==generation)return;
-  if(!data.second)throw new Error("旧服务尚未加载二买模块，请双击启动缠图2.0.cmd");
+  if(!data.second)throw new Error("旧服务尚未加载二买模块，请双击启动缠图.cmd");
   D=data;D.options=opts;
   const m=D.meta;
   if(m.live)preview(m.live.bar);else ticker(D.bars.at(-1).c,false);
