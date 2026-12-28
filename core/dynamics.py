@@ -3,7 +3,7 @@ from dataclasses import replace
 from engine import Point
 
 
-def changes(fractals):
+def changes(fractals, *, revised=False):
     """Yield a new mutable tip, and the pivot it has just frozen, if any."""
     tip = None
     for f in fractals:
@@ -14,7 +14,11 @@ def changes(fractals):
                     continue
             else:
                 top,bot = (tip,f) if tip.d>0 else (f,tip)
-                if f.k-tip.k<4 or top.hi<=bot.hi or top.lo<=bot.lo:
+                # 2007-09-18 revision: disjoint merged triples and at least
+                # three original bars strictly between the two extrema.
+                gap=f.k-tip.k
+                valid=gap>=3 and f.i-tip.i>=4 if revised else gap>=4
+                if not valid or top.hi<=bot.hi or top.lo<=bot.lo:
                     continue
                 frozen = replace(tip,at=f.at)
         tip = f

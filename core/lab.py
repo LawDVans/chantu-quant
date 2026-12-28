@@ -7,6 +7,7 @@ from market.binance import snapshot, check, TZ, WIRE
 import feeds
 from engine import Bar
 from core.structure import analyze
+from core.labels import tag_lab
 from strategies.compare import experiments, warning_summary
 from strategies.second import compare_exits
 from strategies.entry import screen
@@ -64,14 +65,17 @@ def run(body):
         bars,meta=snapshot(code,period,int(body.get("n",5000)),int(body.get("first",0)),bool(body.get("offline")))
     checked=bool(body.get("checked",True))
     canonical=checked and bool(body.get("canonical",True))
-    data=analyze(bars,require_center=checked,canonical=canonical)
+    calibrated=canonical and body.get("calibrated",True) is True
+    data=analyze(bars,require_center=checked,canonical=canonical,calibrated=calibrated)
     fee,slip,rule=float(body.get("fee",3)),float(body.get("slip",2)),body.get("exit","all")
     nested=None
     if meta.get("closedAt"):
         nested=nested_study(data,code,period,meta["closedAt"][-1],fee,slip,
                             online=body.get("subFetch") is True and not body.get("offline"))
     pairs=adjacent(data,fee,slip) if canonical else []
-    rev=sha256(repr((meta["symbol"],meta["period"],bars,fee,slip,rule,checked,canonical,nested,pairs)).encode()).hexdigest()[:12]
+    if meta.get("closedAt"):
+        tag_lab(data,meta)
+    rev=sha256(repr((meta["symbol"],meta["period"],bars,fee,slip,rule,checked,canonical,calibrated,nested,pairs)).encode()).hexdigest()[:12]
     return dict(**data,meta=meta,revision=rev,warningStats=warning_summary(data),checked=checked,nested=nested,
                 canonical=canonical,adjacent=pairs,
                 second=compare_exits(data,fee,slip),entry=screen(data,fee,slip),

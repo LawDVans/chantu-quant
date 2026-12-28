@@ -8,7 +8,7 @@
 </head>
 <body>
 <header><div class="logo"><img width="32" src="icon.svg" alt="">缠图 <small>2.0</small></div>
-<b>数字货币研究台</b><a href="/">返回综合行情 ↗</a></header>
+<b>数字货币研究台</b><a href="/period.html" style="color:var(--mint)">多周期买卖点 ↗</a><a href="/">综合行情 ↗</a></header>
 <main>
 <section class="controls">
 <div class="switch" id="symbols"><button data-code="BTCUSDT" class="selected">BTC</button><button data-code="ETHUSDT">ETH</button></div>
@@ -28,10 +28,11 @@
 <label><input type="checkbox" id="z" checked>中枢</label><label><input type="checkbox" id="extra">类买卖点</label>
 <label><input type="checkbox" id="warn" checked>候选</label>
 <label id="lowerToggle"><input type="checkbox" id="lowerZones">次级中枢</label>
+<span style="color:#ffda44">黄色二买低于一买 · 仅观察</span>
 <button id="home">回到最新</button><span id="range"></span></div>
 </section>
 <aside class="card">
-<div class="heading"><h2>结构联立</h2><select id="recursion" aria-label="递归口径"><option value="canonical">三段中枢校验</option><option value="checked">旧版下级校验</option><option value="legacy">原版方向递归</option></select></div>
+<div class="heading"><h2>结构联立</h2><select id="recursion" aria-label="递归口径"><option value="calibrated">原著校准 · 修订笔</option><option value="canonical">原三段中枢校验</option><option value="checked">旧版下级校验</option><option value="legacy">原版方向递归</option></select></div>
 <div id="levels"></div>
 <div class="heading"><h2>信号依据</h2><span id="status"></span></div>
 <div id="inspect" aria-live="polite"></div>

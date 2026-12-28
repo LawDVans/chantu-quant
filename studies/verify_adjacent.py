@@ -10,7 +10,7 @@ def main():
         raise RuntimeError("核验需要启用断言")
     runs=json.loads((OUT/"独立区间.json").read_text(encoding="utf8"))
     for code in SYMBOLS:
-        example=run(dict(symbol=code,example=True))
+        example=run(dict(symbol=code,example=True,calibrated=False))
         bars,_=pair_example(code)
         original=next(r for r in runs if r["code"]==code)
         first=original["rows"][0]["trades"][0]

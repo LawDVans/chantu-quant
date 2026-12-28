@@ -7,10 +7,10 @@ const stamp=i=>D.meta.closedAt[i]?.slice(0,16)??"待确认";
 const openTime=i=>D.bars[i]?.t.slice(0,16)??"等待下一根";
 const ratio=x=>x==null?"—":'<span class="'+color(x)+'">'+pct(x)+'</span>';
 const win=x=>x==null?"—":fmt(x*100,1)+"%";
-const side=s=>'<b class="'+(s.side>0?"up":"dn")+'">'+s.label+'</b>';
+const side=s=>'<b style="color:'+markColor(s)+'">'+signalTitle(s)+'</b>';
 const settings=()=>({symbol,period,n:Number($("window").value),offline:$("mode").value==="offline",frozen:$("mode").value==="frozen",
  fee:Number($("fee").value),slip:Number($("slip").value),exit:$("exit").value,checked:$("recursion").value!=="legacy",
- canonical:$("recursion").value==="canonical",example:$("mode").value==="example"});
+ canonical:["canonical","calibrated"].includes($("recursion").value),calibrated:$("recursion").value==="calibrated",example:$("mode").value==="example"});
 async function request(route,body){
  const response=await fetch("/api/lab"+route,{method:"POST",headers:{"Content-Type":"application/json","X-Chan":"1"},body:JSON.stringify(body)});
  const result=await response.json();
@@ -70,7 +70,9 @@ function watch(id){
   finally{polling=false}
  },5000);
 }
+let inspected=null;
 function inspector(s){
+ inspected=s;
  $("status").textContent=s?(s.status||names[s.level]):"";
  if(!s){$("inspect").innerHTML=plot.pair?'<p>当前范围没有本级二买。可点击下方「打开买卖图例」，核对完整交易。</p>':'<p>当前结构层暂无正式买卖点。可切换到笔级或加载更长历史。</p>';return}
  const f=s.force, r=f?.ratios;
@@ -78,7 +80,10 @@ function inspector(s){
   ["下一根开盘",openTime(s.at+1)]];
  if(s.status)list.push(["预警结果",s.ended==null?"等待中":s.status+" · "+stamp(s.ended)]);
  if(s.zone)list.push(["关联中枢",s.zone.map(v=>fmt(v)).join(" – ")]);
- if(s.retest)list.push(["一买 / 一卖极值",fmt(s.retest.anchor)],["首次反向极值",fmt(s.retest.high)],["含影线回试极值",fmt(s.retest.extreme)]);
+ const peers=labelPeers(s,$("anchor").value==="confirm");
+ if(peers.length>1)for(const p of peers)list.push([p.source,p.confirmed.slice(0,16)]);
+ if(s.retest)list.push([s.side>0?"一买低点":"一卖高点",fmt(s.retest.anchor)],["一类点时间",openTime(s.retest.first)],["首次反向极值",fmt(s.retest.high)],["含影线回试极值",fmt(s.retest.extreme)]);
+ if(s.weak)list.push(["低于一买",'<b style="color:'+weakYellow+'">'+fmt((1-s.price/s.retest.anchor)*100,2)+'%</b>']);
  if(s.parent!=null)list.push(["当时上级方向",s.parent>0?"向上":s.parent<0?"向下":"未明确"]);
  if(f)list.push(["幅度比 / 速度比",fmt(r.move,2)+" / "+fmt(r.speed,2)],["效率比 / 量比",fmt(r.efficiency,2)+" / "+fmt(r.volume,2)],["MACD 面积比",fmt(r.macd,2)]);
  $("inspect").innerHTML="<h2>"+side(s)+" · "+fmt(s.price)+"</h2><p>"+s.reason+"</p><dl>"+list.map(([k,v])=>"<dt>"+k+"</dt><dd>"+v+"</dd>").join("")+"</dl>";
@@ -127,7 +132,8 @@ function tradeList(row){
 function renderRows(){
  if(!D)return;
  $("trades").innerHTML="";$("testControls").hidden=!["adjacent","types","early","second","compare","entry"].includes(tab);
- $("pairReport").hidden=tab!=="adjacent"||!D.hasPairReport;
+ $("pairReport").hidden=tab!=="adjacent"||(!D.hasPairReport&&!D.calibrated);
+ $("pairReport").href=D.calibrated?"/calibration.html":"/adjacent-report.html";
  $("example").hidden=tab!=="adjacent";
  $("childTools").hidden=tab!=="early";
  $("nestedReport").hidden=!D.hasNestedReport||!["types","early"].includes(tab);
@@ -145,9 +151,12 @@ function renderRows(){
   table("results",["策略","触发次数","已平仓","胜率","累计净盈利率","平均每笔","期末状态"],D.strategies,
    r=>[r.id+"　"+r.name,r.raw,r.count,win(r.win),ratio(r.total),ratio(r.avg),r.position?"持有":"空仓"],tradeList);
  }else if(tab==="signals"){
-  $("summary").textContent=names[n]+" · 点击记录定位图中极值与确认位置";
-  table("results",["信号","极值价格","极值所在 K 线","收盘确认","下一根开盘","判断依据"],D.signals.filter(s=>s.level===n).reverse(),
+  $("summary").textContent=names[n]+" · 点击记录定位极值和确认位置。黄色二买低于对应一买，只供观察。下表另列按影线规则排除的候选。";
+  table("results",["信号","极值价格","极值所在 K 线","收盘确认","下一根开盘","判断依据"],[...D.signals,...(D.weakBuys||[])].filter(s=>s.level===n).sort((a,b)=>b.at-a.at),
    s=>[side(s),fmt(s.price),openTime(s.i),stamp(s.at),openTime(s.at+1),s.reason],selectEvent);
+  if(D.calibrated)table("trades",["排除候选","极值位置","锁定时间","未入选原因"],D.review.filter(s=>s.level===n).reverse(),
+   s=>[(s.kind==="2"?"二":"三")+(s.side>0?"买":"卖")+"候选",openTime(s.i),stamp(s.at),s.why],
+   s=>{plot.jump(s);$("status").textContent="排除候选";$("inspect").textContent=s.why+"，未作为正式信号。"});
  }else if(tab==="warnings"){
   showPrecision();
   const upgrades=new Map(D.second.firm.map(w=>[w.source,w.at]));
@@ -210,20 +219,24 @@ document.querySelector(".tabs").onclick=e=>{if(e.target.dataset.tab){tab=e.targe
  if(tab==="adjacent"&&!scope())$("scope").value=1;
  if(["types","early","second","entry","compare","warnings"].includes(tab))$("scope").value=0;
  showLayer()}};
-$("example").onclick=()=>{$("mode").value="example";$("scope").value=1;$("recursion").value="canonical";refresh()};
+$("example").onclick=()=>{$("mode").value="example";$("scope").value=1;if(!D?.canonical)$("recursion").value="calibrated";refresh()};
 $("refresh").onclick=refresh;$("window").onchange=refresh;$("mode").onchange=refresh;$("recursion").onchange=refresh;
 $("runTest").onclick=refresh;
 $("subFetch").onclick=()=>load(false,true);
 $("showAlerts").onclick=()=>{if(D?.nested?.available)nestedAlerts()};
 $("scope").onchange=()=>showLayer();
-for(const k of ["anchor","extra","z","warn","lowerZones"])$(k).onchange=()=>showLayer(false);
+for(const k of ["extra","z","warn","lowerZones"])$(k).onchange=()=>showLayer(false);
+$("anchor").onchange=()=>{
+ showLayer(false);
+ if(D&&inspected?.peers?.length&&(!plot.target||plot.target===inspected))inspector(inspected)
+};
 $("home").onclick=()=>plot.reset();
 $("download").onclick=()=>{
  if(!D)return;
  const m=D.meta;
  const result={symbol:m.symbol,period:m.period,first:openTime(0),end:stamp(D.bars.length-1),timezone:"UTC+8",revision:D.revision,settings:D.options,warningStats:D.warningStats,strategies:D.strategies};
  result.second=D.second;result.promotions=D.promotions;result.entry=D.entry;result.nested=D.nested;
- result.adjacent=D.adjacent;result.centers=D.zones;
+ result.adjacent=D.adjacent;result.centers=D.zones;result.signals=D.signals;result.weakBuys=D.weakBuys;result.review=D.review;
  const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:"application/json"}));
  const a=document.createElement("a");a.href=url;a.download=[m.symbol,m.period,D.revision].join("-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
@@ -238,6 +251,8 @@ if(q.has("example"))$("mode").value="example";
 if(q.has("types"))document.querySelector('[data-tab="types"]').click();
 if(q.has("centers"))document.querySelector('[data-tab="centers"]').click();
 if(q.has("checked"))$("recursion").value="checked";
+if(q.has("classic"))$("recursion").value="canonical";
+if(q.has("signals")){$("scope").value=0;document.querySelector('[data-tab="signals"]').click()}
 if(q.get("exit")==="reverse"){$("exit").value="reverse";document.querySelector('[data-tab="compare"]').click()}
 if(q.has("legacy"))$("recursion").value="legacy";
 if(q.has("entry"))document.querySelector('[data-tab="entry"]').click();

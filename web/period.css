@@ -1,0 +1,16 @@
+#source,#context,#segments{margin-left:auto}
+#context,.guidance{font-size:12px;color:var(--dim)}
+.guidance{padding:14px 18px 16px;border-top:1px solid var(--line);line-height:1.85}
+.filters{display:flex;flex-wrap:wrap;padding:12px 16px;gap:10px;align-items:center;font-size:13px}
+#kinds{max-width:100%;overflow:auto}
+@media(max-width:700px){#kinds{flex-wrap:wrap}#kinds button{padding:5px 8px}}
+#segments{max-width:100%}
+#inspect dd{overflow-wrap:anywhere;max-width:195px}
+#inspect small{color:var(--mint)}
+#trades button{font-size:12px;padding:4px 7px}
+#trades button:hover{background:#183d3b}
+footer a{color:var(--mint);text-decoration:none}
+#signals,#trades{max-height:440px}
+#notice{padding:10px}
+button:disabled{opacity:.45;cursor:default}
+@media(max-width:700px){.controls{gap:8px}#frames{order:4;width:100%;justify-content:space-between}#frames button{font-size:12px;padding:6px}#source{max-width:124px}#segments{margin:0}footer{gap:10px;flex-wrap:wrap}.filters{padding:10px}#context{margin:0}.foot{gap:6px}}

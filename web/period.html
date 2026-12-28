@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>缠图 2.0 · 多周期买卖点</title>
+<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/lab.css"><link rel="stylesheet" href="/period.css">
+<script defer src="/chart.js"></script><script defer src="/period.js"></script></head>
+<body>
+<header><div class="logo"><img src="/icon.svg" width="30" height="30" alt="">缠图 <small>2.0</small></div><b>多周期买卖点</b>
+<a href="/lab.html">结构研究台 ↗</a></header>
+<main>
+<section class="controls">
+<div class="switch" id="symbols"><button data-code="BTCUSDT" class="selected">BTC</button><button data-code="ETHUSDT">ETH</button></div>
+<div class="switch" id="frames"><button data-min="0" class="selected">多周期同图</button><button data-min="15">15 分钟</button><button data-min="30">30 分钟</button><button data-min="60">1 小时</button></div>
+<select id="source" aria-label="样本来源"><option value="history">全历史样本</option><option value="recent">最近已收盘行情</option></select>
+<button id="refresh" class="primary">刷新</button></section>
+<div id="notice" role="status" hidden></div>
+<div class="layout">
+<section class="card chart">
+<div class="quote"><h1 id="pair">BTC / USDT</h1><span id="unit" class="chip">15 分钟底图</span><span id="context"></span></div>
+<div class="strip"><div id="legend"></div></div>
+<div class="canvas"><canvas id="chart"></canvas><div id="tip"></div><div id="wait">载入已收盘行情…</div></div>
+<div class="foot">
+<input type="hidden" id="scope" value="0">
+<select id="anchor" aria-label="标注位置"><option value="turn">极值位置</option><option value="confirm">确认位置</option></select>
+<label><input type="checkbox" id="z" checked>中枢</label>
+<label><input type="checkbox" id="stroke" checked>笔</label>
+<label><input type="checkbox" id="multi">仅多级别</label>
+<button id="prev" title="向前查看更多行情">← 前段</button><button id="next">后段 →</button><span id="range"></span>
+</div></section>
+<aside class="card">
+<div class="heading"><h2>信号核对</h2><span id="status"></span></div>
+<div id="inspect" aria-live="polite"></div>
+<div class="guidance"><b style="color:#ffda44">黄色二买</b> 低于对应的一买，仅供观察。<br>多周期同图以 15 分钟为底图。多级别表示同一根底层 K 线的同价极值，在不同周期形成同类买卖点。点击标签核对各周期的确认时间。</div>
+</aside></div>
+<section class="card bottom">
+<div class="tabs" id="tabs"><button class="selected" data-page="points">六类买卖点</button><button data-page="deals">小时二买回测</button><span id="coverage"></span></div>
+<div id="points">
+<div class="filters"><div class="switch" id="kinds"></div><select id="segments" aria-label="连续区间"></select></div>
+<div class="scroll" id="signals"></div></div>
+<div id="deals" hidden>
+<div id="summary">同一批 1 小时二买，分别等各周期首个一卖。收盘后下一开盘成交，单边费用 0.03%，滑点 0.02%。点击方案切换，点击成交查看买卖两端。</div>
+<div class="scroll" id="results"></div><div class="scroll" id="trades"></div></div>
+</section>
+<footer><span>UTC+8 · 币安现货 · 仅作历史研究</span><nav><a href="/calibration.html" target="_blank" rel="noopener">原著校准</a>　<a href="/timeframe-report.html" target="_blank" rel="noopener">全历史对照</a></nav></footer>
+</main></body></html>

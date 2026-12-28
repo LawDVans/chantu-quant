@@ -22,6 +22,15 @@ function box(c,x,y,w,h,fill,border=""){
  c.beginPath();c.roundRect(x,y,w,h,4);c.fillStyle=fill;c.fill();if(border){c.lineWidth=1;c.strokeStyle=border;c.stroke()}
 }
 const limit=(v,a,b)=>Math.max(a,Math.min(b,v));
+const weakYellow="#ffda44";
+const markColor=s=>s.weak?weakYellow:s.side>0?up:dn;
+function labelPeers(s,confirm){
+ return (s.peers||[]).filter(p=>!confirm||p.confirmed<=s.confirmed)
+}
+function signalTitle(s,confirm=$("anchor").value==="confirm"){
+ const multi=s.peers?.length&&(confirm?s.multiAtClose:true);
+ return (multi?"多级别":s.source||"")+s.label;
+}
 class Plot{
  constructor(){
   this.el=$("chart");this.n=145;this.end=0;this.cursor=null;this.osc="macd";this.target=null;
@@ -50,10 +59,16 @@ class Plot{
   if(reset)this.reset();else{this.target=null;if(follow)this.end=(data.preview||data).bars.length;this.paint()}
  }
  reset(){if(!this.data)return;this.n=limit(Math.round(this.el.clientWidth/5.3),65,245);this.end=(this.data.preview||this.data).bars.length;this.target=null;this.cursor=null;this.paint()}
+ firstBuy(s){
+  if(!s?.weak)return;
+  const D=this.data.preview||this.data;
+  return (D.anchorBuys||D.signals).find(p=>p.source===s.source&&p.kind==="1"&&p.side===1&&p.price===s.retest.anchor&&
+    (s.firstTime?p.turn===s.firstTime:p.i===s.retest.first))
+ }
  jump(s){
   if(this.data.timeline){this.data.timeline=false;if(this.data.preview)this.data.preview.timeline=false;renderHeader()}
   this.target=s;this.cursor=null;
-  const start=s.windowFrom??s.spanFrom??s.from??s.i,finish=s.spanTo??Math.max(s.at,s.zoneBox?.brokenAt??s.zoneBox?.end??0);
+  const start=s.windowFrom??s.spanFrom??s.from??this.firstBuy(s)?.i??s.i,finish=s.spanTo??Math.max(s.at,s.zoneBox?.brokenAt??s.zoneBox?.end??0);
   this.n=Math.min((this.data.preview||this.data).bars.length,Math.max(70,Math.min(200,this.n),finish-start+Math.max(36,Math.round((finish-start)*.16))));
   this.end=Math.min((this.data.preview||this.data).bars.length,finish+Math.round((this.n-finish+start)*.5));
   this.paint()
@@ -129,15 +144,21 @@ class Plot{
    }
   });
   const group=new Map(),confirmation=$("anchor").value==="confirm";
-  for(const s of [...D.signals,...(overlays.tmp?D.candidates:[])]){
+  const first=this.firstBuy(this.target)??(D.anchorBuys?.includes(this.target)?this.target:null);
+  const extra=first&&!D.signals.includes(first)?[first]:[];
+  if(first&&first!==this.target&&!confirmation&&first.i<=b&&this.target.i>=a){
+   line(c,x(first.i),y(first.price),x(this.target.i),y(first.price),up+"c0",1,[5,4]);
+   line(c,x(this.target.i),y(first.price),x(this.target.i),y(this.target.price),weakYellow+"b0",1,[4,4])
+  }
+  for(const s of [...D.signals,...(D.weakBuys||[]),...(overlays.tmp?D.candidates:[]),...extra]){
    const position=confirmation?s.at:s.i;
    if(position<a||position>b)continue;
    if(this.pair){
-    if(!(s.level===scope&&s.kind==="2"&&s.side>0||s.level===scope-1&&s.kind==="1"&&s.side<0))continue;
+    if(s!==first&&!(s.level===scope&&s.kind==="2"&&s.side>0||s.level===scope-1&&s.kind==="1"&&s.side<0))continue;
    }else if(s.level!==scope)continue;
    let show=s.kind==="Z"?overlays.zone:s.kind==="P"?overlays.div:s.kind.length===1&&"123".includes(s.kind)?overlays.bs:overlays.ext;
    if(!show&&s!==this.target)continue;
-   const id=position+"/"+s.side;
+   const id=s.source?[position,s.side,s.kind,!!s.weak,s.price,s.pivot,s.ambiguous?s.source:""].join("/"):position+"/"+s.side;
    if(!group.has(id))group.set(id,[]);
    group.get(id).push(s);
   }
@@ -147,14 +168,15 @@ class Plot{
   const prioritized=[...group.values()].reverse().sort((u,v)=>Number(v.includes(this.target))-Number(u.includes(this.target)));
   const lanes=[];
   for(const ss of prioritized){
-   const s=ss.includes(this.target)?this.target:ss[0],col=s.side>0?up:dn;
+   const s=ss.includes(this.target)?this.target:ss[0],col=markColor(s);
    const i=confirmation?s.at:s.i,py=y(confirmation?(s.side>0?bars[i].l:bars[i].h):s.price);
-   const t=this.pair?(s.side>0?"本级二买":"次级一卖"):(D.candidates.includes(s)?"? ":"")+[...new Set(ss.map(q=>q.label.replace("中枢","")))].join("·");
-   const tw=t.length*12+12,xx=limit(x(i),left+tw/2,right-tw/2);
-   const pos=[23,46,69,-23,-46].map(v=>py+s.side*v).find(v=>v>12&&v<bt-8&&!lanes.some(q=>Math.abs(xx-q.x)<(tw+q.w)/2+2&&Math.abs(v-q.y)<22));
+   const t=s.source?(D.candidates.includes(s)?"? ":"")+signalTitle(s,confirmation):this.pair?(s.side>0?"本级二买":"次级一卖"):(D.candidates.includes(s)?"? ":"")+[...new Set(ss.map(q=>q.label.replace("中枢","")))].join("·");
+   c.font='12px "Segoe UI","Microsoft YaHei",sans-serif';
+   const tw=Math.ceil(c.measureText(t).width)+14,xx=limit(x(i),left+tw/2,right-tw/2);
+   const pos=[23,46,69,-23,-46,92,-69,115,-92].map(v=>py+s.side*v).find(v=>v>12&&v<bt-8&&!lanes.some(q=>Math.abs(xx-q.x)<(tw+q.w)/2+2&&Math.abs(v-q.y)<22));
    if(pos==null){box(c,x(i)-2,py-2,4,4,col);continue}
-   line(c,x(i),py,xx,pos,col);box(c,xx-tw/2,pos-10,tw,20,s.side>0?"#41252d":"#12342c",col+"99");
-   label(c,t,xx,pos,col,"center",12);lanes.push({x:xx,y:pos,w:tw,s})
+   line(c,x(i),py,xx,pos,col);box(c,xx-tw/2,pos-10,tw,20,s.weak?"#433512":s.side>0?"#41252d":"#12342c",col+"99");
+   label(c,t,xx,pos,col,"center",12);lanes.push({x:xx,y:pos,w:tw,s,title:t})
   }
   this.hits=lanes;
   if(this.target){
@@ -214,7 +236,8 @@ class Plot{
    const hit=this.hits.find(q=>Math.abs(q.x-cx)<q.w/2+4&&Math.abs(q.y-yy)<12);
    if(hit){
     let t=$("tip"),s=hit.s;t.style.left=limit(cx+20,5,w-280)+"px";t.style.top=limit(yy+19,0,h-145)+"px";
-    t.innerHTML=s.label+" · "+fmt(s.price)+"<br>极值 "+bars[s.i].t+"<br>"+(D.candidates.includes(s)?"候选，可能失效":"确认 "+(D.meta?.closedAt[s.at]||bars[s.at].t))+"<br>"+s.reason;
+    const peers=labelPeers(s,confirmation);
+    t.innerHTML=hit.title+" · "+fmt(s.price)+"<br>极值 "+(s.pivot||bars[s.i].t)+"<br>"+(peers.length>1?peers.map(p=>p.source+" 确认 "+p.confirmed.slice(0,16)).join("<br>"):D.candidates.includes(s)?"候选，可能失效":"确认 "+(s.confirmed||D.meta?.closedAt[s.at]||bars[s.at].t))+"<br>"+s.reason;
    }
   }
  }

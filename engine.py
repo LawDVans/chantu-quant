@@ -60,18 +60,20 @@ def fractal(a, b, c):
     return 0
 
 
-def fractals(bars):
+def fractals(bars, *, right_close=False):
     merged, out = [], []
+    width=3 if right_close else 4
     for i, bar in enumerate(bars):
-        if not append_span(merged, Span(bar.h,bar.l,i,i,i)) or len(merged) < 4:
+        if not append_span(merged, Span(bar.h,bar.l,i,i,i)) or len(merged) < width:
             continue
-        # The fourth independent K locks the third against further containment.
-        a,b,c = merged[-4:-1]
+        # Once C is independent, subsequent containment can only move C
+        # farther away from the middle extremum. Freeze strength as seen now.
+        a,b,c = merged[-3:] if right_close else merged[-4:-1]
         d = fractal(a,b,c)
         if d:
             strong = c.lo < a.lo if d == 1 else c.hi > a.hi
             out.append(Point(b.ih if d>0 else b.il, b.hi if d>0 else b.lo, d, i,
-                             len(merged)-3, b.hi,b.lo, "强" if strong else "普通"))
+                             len(merged)-width+1, b.hi,b.lo, "强" if strong else "普通"))
     return merged, out
 
 

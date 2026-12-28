@@ -28,18 +28,20 @@ class Prices:
         return dict(t=b.t,o=b.o,c=b.c)
 
 
-def build(bars):
-    merged,fx=fractals(bars)
+def build(bars,mode="classic"):
+    assert mode in ("classic","timing","pen","calibrated")
+    calibrated=mode=="calibrated"
+    merged,fx=fractals(bars,right_close=mode!="classic")
     del merged
     osc=macd(bars)
-    low=Layer(0,bars,osc,canonical=True)
-    for _,point in changes(fx):
+    low=Layer(0,bars,osc,canonical=True,calibrated=calibrated)
+    for _,point in changes(fx,revised=mode in ("pen","calibrated")):
         if point:
             low.feed(point)
     del fx
     layers=[low]
     for level in range(1,4):
-        parent=Layer(level,bars,osc,canonical=True,lower=layers[-1])
+        parent=Layer(level,bars,osc,canonical=True,lower=layers[-1],calibrated=calibrated)
         for point in layers[-1].up:
             parent.feed(point)
         layers.append(parent)
@@ -61,8 +63,9 @@ def verify_boxes(layer):
             assert z["end"]<=z["departure"]<z["retest"]<=z["brokenAt"]
 
 
-def run(code,bars,end):
-    layers=build(bars)
+def run(code,bars,end,layers=None):
+    if layers is None:
+        layers=build(bars)
     for l in layers:
         verify_boxes(l)
     rows=[]

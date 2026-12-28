@@ -210,6 +210,9 @@ def message(exc):
 
 
 def dispatch(route,body):
+    if route=="/api/lab/periods":
+        from core.periods import api
+        return api(body)
     if route=="/api/lab":
         return dict(lab.run(body),hasNestedReport=NESTED_REPORT.is_file(),hasPairReport=PAIR_REPORT.is_file())
     if route=="/api/lab/quote":
@@ -320,6 +323,12 @@ class Handler(BaseHTTPRequestHandler):
         types["/second.js"]="text/javascript"
         types["/nested.js"]="text/javascript"
         types["/adjacent.js"]="text/javascript"
+        types.update({"/period.html":"text/html","/period.js":"text/javascript","/period.css":"text/css"})
+        reports={"/calibration.html":feeds.BASE/"交付"/"原著校准"/"六类买卖点校准.html",
+                 "/timeframe-report.html":feeds.BASE/"交付"/"时间周期二买"/"小时二买对照.html"}
+        if path in reports and self.valid() and reports[path].is_file():
+            self.send_body(reports[path].read_bytes(),"text/html; charset=utf-8")
+            return
         if path=="/adjacent-report.html" and self.valid() and PAIR_REPORT.is_file():
             self.send_body(PAIR_REPORT.read_bytes(),"text/html; charset=utf-8")
             return

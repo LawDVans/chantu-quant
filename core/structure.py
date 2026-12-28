@@ -18,13 +18,16 @@ def holds(bars,start,end,side,level):
 
 class Layer:
     """Consume immutable endpoints in confirmation order. Each break emits one event."""
-    def __init__(self,level,bars,osc,*,require_center=False,canonical=False,lower=None):
+    def __init__(self,level,bars,osc,*,require_center=False,canonical=False,lower=None,calibrated=False):
         self.level,self.bars,self.osc = level,bars,osc
         self.points,self.zones,self.events,self.signals,self.divs = [],[],[],[],[]
         self.up,self.mark,self.start = [],{},0
         self.z = None
         self.direction = 0
-        self.canonical=canonical
+        self.calibrated=calibrated
+        self.review=[]
+        self.weakBuys=[]
+        self.canonical=canonical=canonical or calibrated
         self.lower=lower
         self.ranges=[]
         self.require_center=require_center or canonical
@@ -95,8 +98,19 @@ class Layer:
         a,b=self.points[z['start']-1:z['start']+1]
         if p.d!=b.d or p.d*(p.p-(z['zg'] if p.d>0 else z['zd']))<=0:
             return None
-        beyond=p.p>z['gg'] if p.d>0 else p.p<z['dd']
-        return dict(trend=beyond and z['trend']==p.d,beyond=beyond,
+        dd,gg=z['dd'],z['gg']
+        direction=z['trend']
+        if self.calibrated and z['pending'] is not None:
+            # The previous excursion is now part of the return. Its full
+            # range must be considered before deciding whether this is a new high/low.
+            lo,hi=self.ranges[-1]
+            dd,gg=min(dd,lo),max(gg,hi)
+            if direction:
+                prev=self.zones[-2]
+                if dd<=prev["gg"] and gg>=prev["dd"]:
+                    direction=0
+        beyond=p.p>gg if p.d>0 else p.p<dd
+        return dict(trend=beyond and direction==p.d,beyond=beyond,
                     **compare(self.bars,self.osc,a,b,self.points[-1],p,p.at))
 
     def feed(self,p):
@@ -125,6 +139,9 @@ class Layer:
                 raise ValueError("走势须按确认顺序交替且不可跨断点")
             self.ranges.append(centers.limits(pts,j-1,self.lower))
         side=-p.d
+        def review(kind,why):
+            self.review.append(dict(kind=kind,side=side,level=self.level,i=p.i,at=p.at,
+                                    price=p.p,why=why))
         def emit(kind,reason,force=None):
             target=self.z or (self.zones[-1] if self.zones else None)
             item=dict(i=p.i,price=p.p,at=p.at,side=side,kind=kind,level=self.level,
@@ -162,6 +179,8 @@ class Layer:
                 boundary=z["zg"] if above else z["zd"]
                 if holds(self.bars,pts[j-1].i+1,p.at,side,boundary):
                     emit("3","向上离开后首次回试守住中枢上沿" if above else "向下离开后首次回抽受阻于中枢下沿")
+                elif self.calibrated:
+                    review("3","确认前失守" if holds(self.bars,pts[j-1].i+1,p.i,side,boundary) else "回试影线越界")
             # A boundary touch can hold a third point but is still a nonempty
             # intersection with the original closed center interval.
             if (above or below) and (not self.canonical or lo>z["zg"] or hi<z["zd"]):
@@ -209,6 +228,21 @@ class Layer:
                                       else max(b.h for b in self.bars[first.i+1:p.at+1])))
             if self.canonical:
                 self.signals[-1]["retest"].update(firstAt=first.at,bounceAt=bounce.at)
+        elif "1" in prev:
+            first=pts[j-2]
+            if side>0 and p.p<first.p:
+                # Lesson 101. Keep the weaker second buy on a separate drawing
+                # layer. It must not seed orders or derived second-class signals.
+                bounce=pts[j-1]
+                self.weakBuys.append(dict(i=p.i,at=p.at,level=self.level,side=1,kind="2",
+                    price=p.p,label="二买",weak=True,displayOnly=True,
+                    reason="首次回调端点低于对应一买，黄色标注只供观察，不参与严格二买回测。",
+                    retest=dict(first=first.i,anchor=first.p,firstAt=first.at,bounce=bounce.i,
+                                high=bounce.p,bounceAt=bounce.at,
+                                extreme=min(b.l for b in self.bars[first.i+1:p.at+1]))))
+            if self.calibrated:
+                review("2","低于一买·黄色标注" if side>0 and p.p<first.p else
+                       "确认前失守" if holds(self.bars,first.i+1,p.i,side,first.p) else "首次回试越界")
         if j>=self.chain+3 and side*(p.p-pts[j-2].p)>0:
             a,b=interval(pts,j-3)
             c,d=interval(pts,j-1)
@@ -234,16 +268,16 @@ def align(layers):
             s["jointAt"]=pivot_times[k] if s["joint"] else None
 
 
-def analyze(bars,*,require_center=False,canonical=False):
+def analyze(bars,*,require_center=False,canonical=False,calibrated=False):
     if len(bars)<2:
         raise ValueError("缺少可分析的 K 线")
-    merged,fx=fractals(bars)
+    merged,fx=fractals(bars,right_close=calibrated)
     osc=macd(bars)
-    base=Layer(0,bars,osc,require_center=require_center,canonical=canonical)
+    base=Layer(0,bars,osc,require_center=require_center,canonical=canonical,calibrated=calibrated)
     warnings=[]
     decisions=[]
     pending=tip=None
-    for f,locked in changes(fx):
+    for f,locked in changes(fx,revised=calibrated):
         if pending:
             # A warning never disappears, including when it is superseded.
             broken=next((i for i in range(pending["at"]+1,f.at+1)
@@ -276,7 +310,7 @@ def analyze(bars,*,require_center=False,canonical=False):
                 break
     levels=[base]
     for n in range(1,4):
-        layer=Layer(n,bars,osc,require_center=require_center,canonical=canonical,lower=levels[-1])
+        layer=Layer(n,bars,osc,require_center=require_center,canonical=canonical,lower=levels[-1],calibrated=calibrated)
         for p in levels[-1].up:
             layer.feed(p)
         levels.append(layer)
@@ -284,6 +318,7 @@ def analyze(bars,*,require_center=False,canonical=False):
     def gather(field):
         return sorted([e for layer in levels for e in getattr(layer,field)],key=lambda e:(e["at"],e["level"]))
     return dict(bars=[asdict(b) for b in bars],count=len(merged),fx=[asdict(f) for f in fx],
+                calibrated=calibrated,review=gather("review"),weakBuys=gather("weakBuys"),
                 macd=osc,layers=[[asdict(x) for x in L.points] for L in levels],
                 zones=gather("zones"),events=gather("events"),divs=gather("divs"),
                 promotions=[e for e in gather("promotions") if e["level"]<len(levels)],
