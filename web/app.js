@@ -68,11 +68,13 @@ function symbols(more=false){
  $("cnt").textContent=list.length;
  $("symbols").innerHTML=list.slice(0,visibleLimit).map(i=>{
   const spot=i.provider==="binance",q=i.provider==="hithink"&&i.n>1?{close:i.close,prior:i.prior,t:i.last}:quotes[i.id];
+  if(cnFeed.supports(i))return cnFeed.row(i);
   const caption=spot?"币安 · 现货":i.provider==="hithink"?i.code+" · "+(i.last||"无日线"):(i.code===i.name?i.market:i.code)+" · "+periods[i.base];
   const cell=spot?'<div data-spot="'+esc(i.id)+'">'+(q?quoteCell(q):"—")+'</div>':q?(q.line?spark(q):"")+quoteCell(q):'<small>'+esc(i.provider==="hithink"?(i.n?"仅 1 根":"暂无行情"):i.market)+'</small>';
   return '<button title="'+esc(i.source+" · "+(spot?"24 小时":periods[i.base])+" · "+(q?.t||"点击查看"))+'" data-id="'+esc(i.id)+'" class="symbol '+(D?.item.id===i.id?'current':'')+'"><span><b>'+(favorites.includes(i.id)?'<em class="gold">★ </em>':'')+esc(i.name)+'</b><small>'+esc(caption)+'</small></span>'+cell+'</button>'
  }).join("")||'<div class="empty">没有匹配品种</div>';
  if(list.length>visibleLimit)$("symbols").insertAdjacentHTML("beforeend",'<button class="wide" id="moreSymbols">再显示 100 个</button>');
+ cnFeed.bind();
 }
 function sortItems(){items.sort((a,b)=>ranking(a)-ranking(b))}
 async function loadSpots(refresh=false){
@@ -103,7 +105,7 @@ async function catalog(){
  symbols()
 }
 function clearBoard(message){
- spotFeed.stop();request++;showPending=false;D=null;chart.data=null;chart.target=null;chart.hits=[];chart.paint();clearTest();
+ spotFeed.stop();cnFeed.clearHeader();request++;showPending=false;D=null;chart.data=null;chart.target=null;chart.hits=[];chart.paint();clearTest();
  for(const id of ["price","quotes","code","legend","source","range","total","structure","events","frames","periods","testTitle","tip"])$(id).textContent="";
  $("name").textContent=message;$("favorite").textContent="☆";$("favorite").className="";
  $("timeGuide").hidden=$("timeCaption").hidden=true;
@@ -111,7 +113,7 @@ function clearBoard(message){
 }
 async function changeMarket(m,preferred=null,period=null,refresh=false){
  const generation=++marketRevision;
- spotFeed.stopList();clearBoard("正在切换市场");
+ spotFeed.stopList();cnFeed.stop();clearBoard("正在切换市场");
  $("market").value=m;$("universe").value=m;$("find").value="";focusOnly=false;$("star").classList.remove("active");
  $("symbols").scrollTop=0;symbols();
  $("priceHeading").textContent=m===cryptoMarket?"最新 / 24h":m?"收盘 / 涨跌幅":"最新 / 涨跌幅";
@@ -142,7 +144,10 @@ async function changeMarket(m,preferred=null,period=null,refresh=false){
   }
   return
  }
- if(m==="A股")status.textContent=first.provider==="hithink"?"同花顺 · 本地日线":first.source+" · 按需读取";
+ if(m==="A股"){
+  status.textContent=first.provider==="hithink"?"同花顺 · 本地日线":first.source+" · 按需读取";
+  if(cnFeed.running()){$("priceHeading").textContent="最新 / 涨跌幅";status.textContent="腾讯 · 正在获取报价"}
+ }
  save("market",m);
  return show(first.id,period&&possible(first,period)?period:first.base)
 }
@@ -156,8 +161,9 @@ $("refreshList").onclick=async()=>{
  try{await catalog();if(m===$("market").value)await changeMarket(m,id,p,true)}catch(e){toast(e.message)}
 };
 $("reload").onclick=()=>D?show(D.item.id,D.period,true):start();
-$("periods").onclick=e=>{if(e.target.dataset.p&&D){if(e.target.getAttribute("aria-disabled")==="true"){toast(D.item.provider?.startsWith("ht-")||D.item.provider==="hithink"?"同花顺公开接口没有分钟线。请另选分钟行情源。":"此文件没有更细周期，请导入 1 分钟行情或选择在线品种");return}show(D.item.id,e.target.dataset.p)}};
+$("periods").onclick=e=>{if(e.target.dataset.p&&D){if(e.target.getAttribute("aria-disabled")==="true"){toast(D.item.hybrid?"北交所可看腾讯报价和同花顺日线，暂无可靠分钟数据。":D.item.provider?.startsWith("ht-")||D.item.provider==="hithink"?"同花顺公开接口没有分钟线。请另选分钟行情源。":"此文件没有更细周期，请导入 1 分钟行情或选择在线品种");return}show(D.item.id,e.target.dataset.p)}};
 function possible(item,p){
+ if(item.hybrid&&!item.code.endsWith(".BJ"))return true;
  if(item.provider==="hithink"||item.provider?.startsWith("ht-"))return ["1d","1w","1mo","3mo","1y"].includes(p);
  if(item.id.startsWith("web-")||item.id.startsWith("ash-"))return true;
  let base=item.base;
@@ -181,8 +187,9 @@ function renderHeader(priceOnly=false){
  $("price").title=D.timeline?"相对上一交易日收盘":"相对上一根"+periods[D.period]+"收盘价";
  $("quotes").innerHTML=[["开盘",fmt(b.o)],["最高",fmt(b.h)],["最低",fmt(b.l)],["成交量",vol(b.v)]].map(v=>"<div><small>"+v[0]+"</small>"+v[1]+"</div>").join("");
  if(priceOnly)return;
+ cnFeed.header();
  $("periods").innerHTML=Object.entries({time:"分时",...periods}).map(([p,v])=>'<button class="'+(p===(D.timeline?"time":D.period)?'active':'')+'" data-p="'+p+'" '+(possible(i,p)?'':'aria-disabled="true" title="需要更小周期的原始文件"')+'>'+v+'</button>').join("");
- $("source").textContent=(i.id.startsWith("web-")?"":i.source+" · ")+D.note+" · "+(D.live?"未收盘 ":"截至 ")+b.t;
+ $("source").textContent=(i.hybrid?(D.hours.intraday?"":"同花顺 · "):i.id.startsWith("web-")?"":i.source+" · ")+D.note+" · "+(D.live?"未收盘 ":"截至 ")+b.t;
  $("total").textContent="2.0 修订笔 · "+D.bars.length+" 根已收盘";
  $("hoursButton").hidden=i.provider==="binance";
  $("auto").title=D.live?"行情自动更新，启用监控后记录已收盘 K 线的信号变化":"每 60 秒检查当前品种，网页打开时有效";
@@ -192,7 +199,7 @@ function renderHeader(priceOnly=false){
  $("testTitle").textContent=i.name+"  "+i.code+"  /  "+periods[D.period]+"  /  "+D.bars[0].t+" — "+D.bars.at(-1).t;
  $("researchLink").href="lab.html"+(backtestable(D)?"?symbol="+i.code+"&period="+D.period:"");
  $("pairStudy").href="period.html?deals"+(backtestable(D)?"&symbol="+i.code:"");
- if(i.provider!=="binance"&&i.base===D.period&&!D.timeline)quotes[i.id]={close:b.c,prior:a.c,t:b.t,line:D.bars.slice(-22).map(k=>k.c)}
+ if(!cnFeed.supports(i)&&i.provider!=="binance"&&i.base===D.period&&!D.timeline)quotes[i.id]={close:b.c,prior:a.c,t:b.t,line:D.bars.slice(-22).map(k=>k.c)}
 }
 function renderInfo(){
  if(!D)return;
@@ -250,6 +257,7 @@ async function show(id,period=null,keep=false,focus=null,initial=null){
    else{const list=await loadSpots();if(num!==request)return;spotFeed.watchList(list.stale);$("priceHeading").textContent="最新 / 24h"}
   }
   save("last."+$("market").value,id);spotFeed.replace(D);
+  cnFeed.select(D);
   chart.load(D,!keep);renderHeader();symbols(true);renderInfo();if(focus){let hit=D.signals.find(s=>s.at===focus.at&&s.kind===focus.kind&&s.level===focus.level);if(hit)selectEvent(hit)}
   clearTest();
  }catch(e){if(num===request){toast(e.message);if(!keep){clearBoard("读取失败");$("source").textContent=e.message;symbols(true)}return false}}

@@ -24,7 +24,7 @@ import trading_hours
 import ashare
 import hithink
 from core import lab
-from market import binance,spot
+from market import binance,spot,tencent
 from research import backtest
 
 STATIC=feeds.BASE/"web"
@@ -146,7 +146,9 @@ def summarize(data):
 
 
 def stock_item(stock,source):
-    if source in ("auto","hithink"):
+    if source in ("auto","hybrid"):
+        return dict(stock,hybrid=True,source="同花顺历史 · 腾讯报价")
+    if source=="hithink":
         return stock
     code=stock["code"]
     if source=="tencent":
@@ -276,6 +278,21 @@ def message(exc):
 
 
 def dispatch(route,body):
+    if route=="/api/ashare/quotes":
+        ids=body.get("ids")
+        if not isinstance(ids,list) or not 1<=len(ids)<=tencent.BATCH or not all(isinstance(k,str) and k.startswith(("ash-","web-")) and len(k)<=40 for k in ids):
+            raise ValueError("腾讯报价每批 1 至 60 个本地品种")
+        # Never resolve an unrelated exchange ticker through the Binance directory.
+        allowed=[k for k in ids if not k.startswith("web-") or not spot.allowed(k[4:])]
+        selected=instruments(allowed)
+        direct=any(i.get("provider")=="tencent" for i in selected.values()) and connectors.ashare_source() in ("auto","hybrid","tencent")
+        mapping={}
+        for k in allowed:
+            item=selected.get(k)
+            if item and (item.get("hybrid") or direct and item.get("provider")=="tencent"):
+                mapping[k]=tencent.symbol(item["code"])
+        values=tencent.cache.get(mapping.values()) if mapping else {}
+        return {k:values[s] for k,s in mapping.items() if s in values}
     if route=="/api/spot/catalog":
         return spot.listing(body.get("refresh") is True)
     if route=="/api/spot/quotes":
@@ -388,6 +405,7 @@ class Handler(BaseHTTPRequestHandler):
         types["/hours.js"]="text/javascript"
         types["/ashare.js"]="text/javascript"
         types["/spot.js"]="text/javascript"
+        types["/tencent.js"]="text/javascript"
         types["/second.js"]="text/javascript"
         types["/nested.js"]="text/javascript"
         types["/adjacent.js"]="text/javascript"

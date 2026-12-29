@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch,Mock
 from contextlib import closing
 
-import app,ashare,feeds,hithink as ht
+import app,ashare,feeds,hithink as ht,connectors
 
 class AShares(unittest.TestCase):
     def setUp(self):
@@ -16,6 +16,7 @@ class AShares(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp=Path(tmp.name)
         self.enterContext(patch.object(feeds,"LOCAL",self.tmp))
+        self.enterContext(patch.object(connectors,"CONFIG",self.tmp/"config.json"))
         self.enterContext(patch.dict(os.environ,{"HITHINK_FINANCE_API_KEY":""}))
         self.enterContext(patch.object(ht,"request",side_effect=AssertionError("network disabled")))
         self.code="600519.SH"
@@ -31,6 +32,7 @@ class AShares(unittest.TestCase):
             db.commit()
 
     def test_local_prices_without_auth(self):
+        connectors.CONFIG.write_text(json.dumps({"A股":{"source":"hithink"}}),encoding="utf8")
         self.database()
         self.assertFalse(ht.configured())
         result=app.dispatch("/api/analyze",{"id":self.key})

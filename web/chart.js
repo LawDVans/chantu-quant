@@ -206,7 +206,7 @@ class Plot{
   line(c,0,bt+12,w,bt+12,"#25303e");
   const cur=this.cursor?limit(a+Math.round((this.cursor.x-left)/step-.5),a,b):b;
   const row=bars[cur],prev=bars[cur-1]?.c??row.o;
-  $("legend").innerHTML=[row.t+(D.meta?.live&&cur===N-1?" · 未收盘":""),"开 "+fmt(row.o),"高 "+fmt(row.h),"低 "+fmt(row.l),"收 "+fmt(row.c),pct(prev?row.c/prev-1:null),"量 "+vol(row.v)].map((v,i)=>'<span class="'+(i>0&&i<6?color(row.c-prev):'')+'">'+v+'</span>').join("");
+  $("legend").innerHTML=[row.t+(D.meta?.live&&cur===N-1?" · "+(D.meta.previewLabel||"未收盘"):""),"开 "+fmt(row.o),"高 "+fmt(row.h),"低 "+fmt(row.l),"收 "+fmt(row.c),D.meta?.previewLabel&&cur===N-1&&D.period==="1d"?"":pct(prev?row.c/prev-1:null),"量 "+vol(row.v)].map((v,i)=>'<span class="'+(i>0&&i<6?color(row.c-prev):'')+'">'+v+'</span>').join("");
   $("range").textContent=arr[0].t.slice(0,10)+" — "+last.t.slice(0,10)+" · "+this.n+" 根";
   let matrix,caption;
   if(this.osc==="macd"){

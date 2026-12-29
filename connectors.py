@@ -38,8 +38,8 @@ def ashare_source():
     active=cfg.get("enabled",True) and str(cfg.get("url","")).strip()
     if source=="auto":
         return "custom" if active else "auto"
-    if source not in ("custom","tencent","hithink"):
-        raise ValueError("A股 source 可选 auto、hithink、tencent 或 custom")
+    if source not in ("custom","tencent","hithink","hybrid"):
+        raise ValueError("A股 source 可选 auto、hybrid、hithink、tencent 或 custom")
     if source=="custom" and not active:
         raise ValueError("已选择 A 股自定义源，请填写 url 并启用")
     return source
@@ -215,8 +215,11 @@ def convert(cfg,raw,period,code):
 def load_bars(cfg,code,period,market):
     try:
         req=_endpoint(cfg,code,period,market)
-        with build_opener(NoRedirect).open(req,timeout=12) as response:
-            raw=response.read(16_000_001)
+        if feeds.tencent.matches(req.full_url):
+            raw=feeds.tencent.download(req,16_000_000)
+        else:
+            with build_opener(NoRedirect).open(req,timeout=12) as response:
+                raw=response.read(16_000_001)
         if len(raw)>16_000_000:
             raise ValueError("行情接口返回数据过多，请降低 limit")
         bars=convert(cfg,raw,period,code)

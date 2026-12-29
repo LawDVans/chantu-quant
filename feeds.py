@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 
 from engine import Bar
 import trading_hours
+from market import tencent
 
 BASE=Path(__file__).resolve().parent
 LOCAL=BASE/".local"
@@ -206,12 +207,14 @@ def demo():
 
 def request_json(url):
     req=Request(url,headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) ChanDesk/2.0"})
+    if tencent.matches(url):
+        return json.loads(tencent.download(req,8_000_000))
     with urlopen(req,timeout=10) as f:
         return json.loads(f.read(8_000_000))
 
 
 
-def mainland_minutes(symbol,period):
+def mainland_minutes(symbol,period,pending=None):
     size=PERIODS[period]
     field="m"+str(size)
     raw=request_json("https://ifzq.gtimg.cn/appstock/app/kline/mkline?param="+symbol+","+field+",,640")
@@ -223,8 +226,6 @@ def mainland_minutes(symbol,period):
     auction=None
     for stamp,o,c,h,l,v,*_ in entry[field]:
         end=datetime.strptime(stamp,"%Y%m%d%H%M")
-        if end>now:
-            continue
         o,c,h,l,v=map(float,(o,c,h,l,v))
         if end.hour==9 and end.minute==30:
             auction=end.date(),o,h,l,v
@@ -232,7 +233,11 @@ def mainland_minutes(symbol,period):
         start=end-timedelta(minutes=size)
         if auction and start.date()==auction[0] and start.hour==9 and start.minute==30:
             o,h,l,v=auction[1],max(h,auction[2]),min(l,auction[3]),v+auction[4]
-        bars.append(Bar(start.isoformat(" "),o,h,l,c,v))
+        bar=Bar(start.isoformat(" "),o,h,l,c,v)
+        if end<=now:
+            bars.append(bar)
+        elif pending is not None and start<=now:
+            pending.append(bar)
     return validate(bars),"北京时间 · 分钟原始价 · 量按源站单位"
 
 
@@ -325,6 +330,7 @@ def source_period(source,target):
 
 def prepare(item,target=None,preview=None):
     cfg=None
+    pending=[]
     import connectors
     key=item["id"]
     base=item["base"]
@@ -349,6 +355,15 @@ def prepare(item,target=None,preview=None):
         note="币安现货 · UTC+8"
         if meta["gap"]:
             note+=" · 已按缺口截取连续行情"
+    elif item.get("hybrid") and PERIODS[target]<1440:
+        symbol=tencent.symbol(item["code"])
+        if symbol.startswith("bj"):
+            raise ValueError("北交所仅提供腾讯报价和同花顺历史日线，暂无可靠分钟线")
+        base=source_period("tencent",target)
+        bars,_=mainland_minutes(symbol,base,pending)
+        bars=[Bar(b.t,b.o,b.h,b.l,b.c,b.v*100) for b in bars]
+        pending=[Bar(b.t,b.o,b.h,b.l,b.c,b.v*100) for b in pending]
+        note="腾讯分钟线 · 未复权 · 量为股"
     elif item.get("provider") in ("hithink","ht-forward","ht-backward"):
         if PERIODS[target]<1440:
             raise ValueError("同花顺公开接口只提供 A 股日线，请切换到有分钟行情的数据源")
@@ -386,9 +401,21 @@ def prepare(item,target=None,preview=None):
             raise ValueError("所选时段内不足两根 K 线，请检查数据时区或在交易时段中选用自然日")
         bars=selected
         trading_hours.inspect_bars(bars,plan.locate,PERIODS[base],info)
+    if item.get("hybrid") and PERIODS[base]<1440 and preview is not None:
+        # Only the chart can see the incomplete tail. Analysis uses the closed list below.
+        from dataclasses import asdict
+        partial=bars+[b for b in pending if b.t>bars[-1].t and plan.locate(datetime.fromisoformat(b.t)) is not None]
+        if base!=target:
+            partial=aggregate(partial,base,target,drop_last=False,market=market,plan=plan)
+        tail=partial[-1]
+    else:
+        tail=None
     if base!=target:
         bars=aggregate(bars,base,target,market=market,plan=plan,stats=info)
         note+=" · 由 "+base+" 合成"
+    if tail and tail.t>bars[-1].t:
+        if all(math.isfinite(n) for n in (tail.o,tail.h,tail.l,tail.c,tail.v)) and 0<tail.l<=min(tail.o,tail.c)<=max(tail.o,tail.c)<=tail.h and tail.v>=0:
+            preview.update(period=target,closedAt=[b.t for b in bars],cnBar=asdict(tail))
     return bars,note,plan,info
 
 

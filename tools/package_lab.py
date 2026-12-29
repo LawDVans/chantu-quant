@@ -8,7 +8,7 @@ from zipfile import ZipFile,ZIP_DEFLATED
 
 ROOT=Path(__file__).resolve().parents[1]
 FILES=""".gitignore AGENTS.md README.md 工作交接.md Windows部署指南.md 启动缠图.cmd 安装A股导入组件.cmd 行情接口说明.md 行情接口模板.json
-app.py ashare.py market/spot.py check_feeds.py connectors.py engine.py feeds.py hithink.py research.py trading_hours.py
+app.py ashare.py market/spot.py market/tencent.py web/tencent.js tests/test_tencent.py check_feeds.py connectors.py engine.py feeds.py hithink.py research.py trading_hours.py
 core/dynamics.py core/lab.py core/structure.py market/binance.py market/archive.py strategies/compare.py strategies/second.py docs/算法说明.md docs/二买实验.md
 web/second.js studies/second.py studies/second_report.py tests/test_second.py
 strategies/entry.py studies/entry.py
@@ -34,7 +34,7 @@ def main():
     output=ROOT/"交付"
     output.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:
-        zipfile=Path(temp)/"缠图-2.1综合行情版.zip"
+        zipfile=Path(temp)/"缠图-2.1腾讯行情版.zip"
         with ZipFile(zipfile,"w",compression=ZIP_DEFLATED) as z:
             for path in FILES:
                 z.write(ROOT/path,"ChanDesk/"+path)

@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>缠图 2.1 · 综合行情</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css">
-<script src="chart.js" defer></script><script src="intraday.js" defer></script><script src="app.js" defer></script><script src="details.js" defer></script><script src="hours.js" defer></script><script src="ashare.js" defer></script><script src="spot.js" defer></script><script src="research.js" defer></script>
+<script src="chart.js" defer></script><script src="intraday.js" defer></script><script src="app.js" defer></script><script src="details.js" defer></script><script src="hours.js" defer></script><script src="ashare.js" defer></script><script src="spot.js" defer></script><script src="tencent.js" defer></script><script src="research.js" defer></script>
 </head><body>
 <header>
  <div class="brand"><img src="icon.svg" width="33"><b>缠图</b><a href="lab.html" style="font-size:13px;color:#5addc8;text-decoration:none;white-space:nowrap" id="researchLink">研究台 ↗</a></div>
@@ -24,6 +24,7 @@
    <button id="favorite" aria-label="切换自选">☆</button>
    <div><h1 id="name">读取行情中</h1><small id="code"></small></div>
    <div id="price"></div><div id="quotes"></div>
+   <button id="depthButton" hidden aria-haspopup="dialog" title="腾讯报价时间和买卖五档">五档</button>
    <div class="tools"><span id="liveFlag" hidden></span><button id="auto" title="每 60 秒检查当前品种，网页打开时有效"><i data-icon="bell"></i><span>监控</span></button><button id="reload" title="重新获取行情"><i data-icon="refresh"></i></button></div>
   </div>
   <div class="bar row"><div id="periods"></div><div class="tools"><button id="hoursButton" title="按品种设置交易时段"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>交易时段</button><button id="minus" title="缩小"><i data-icon="minus"></i></button><button id="plus" title="放大"><i data-icon="plus"></i></button><button id="reset" title="最新区间"><i data-icon="focus"></i></button><button id="expand" title="展开图表"><i data-icon="expand"></i></button></div></div>
@@ -70,6 +71,11 @@
  <p>单品种只做多 · 确认后下一根开盘成交 · 0 关闭止损 · 1 bp = 0.01% · 未平仓按末收盘估值。未模拟涨跌停、保证金或流动性约束。</p>
  <div id="performance" class="panel"><div class="empty">使用行情分析页的当前品种、周期与分析规则。请先运行回测。</div></div>
 </main>
+<dialog id="depthPanel" aria-labelledby="depthTitle">
+ <div class="row space"><h2 id="depthTitle">买卖五档</h2><button id="depthClose" aria-label="关闭">×</button></div>
+ <p id="depthTime"></p><div id="depthRows"></div>
+ <p>腾讯行情快照 · 价格单位为元，挂单量单位为手。缺失档位显示为横线。</p>
+</dialog>
 <dialog id="inspector">
  <div class="row space"><h2 id="detailName">结构明细</h2><button type="button" class="dismiss" aria-label="关闭">×</button></div>
  <div class="row space"><div class="group" id="detailTabs"></div><button id="saveDetails"><i data-icon="down"></i>导出明细</button></div>
@@ -109,9 +115,10 @@
   <button id="ashFull">全量同步</button>
   <button id="ashUpdate" class="primary">更新近 10 个交易日</button>
  </div>
- <p>全量同步下载约十年未复权日线和除权除息事件。更新时按股票和交易日去重。在线快照与复权价格单独查询，均不会覆盖本地日线。</p>
+ <p>全量同步下载约十年未复权日线和除权除息事件。使用同花顺历史与腾讯报价时，日线信号以本地库为准。腾讯快照不写入历史库。</p>
  <div class="ashBlock">
-  <div class="row space"><strong>全市场快照与估值</strong><button id="ashFacts" title="约 112 次请求，按 100 只一批读取">分批更新快照</button></div>
+  <div class="row space"><strong>同花顺快照与估值</strong><button id="ashFacts" title="消耗同花顺配额，与腾讯自动报价无关">分批更新快照</button></div>
+  <p>下方功能使用同花顺接口。综合行情里的腾讯报价自动刷新，无需点击此按钮。</p>
   <p id="ashLatest"></p>
  </div>
  <div class="ashBlock">

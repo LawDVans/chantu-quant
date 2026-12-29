@@ -116,6 +116,17 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:right;
 
 #marketState{font-size:11px;line-height:1.5;color:var(--dim);padding:0 15px 8px;overflow-wrap:anywhere}
 #marketState:empty{display:none}
+#symbols [data-cn]>div{flex:none;text-align:right;font-variant-numeric:tabular-nums}
+#symbols [data-cn]>div span{font-size:13px}
+#depthButton{font-size:12px;white-space:nowrap;color:var(--cyan);background:#14312e;border-radius:5px;padding:6px 8px}
+#depthButton.oldQuote,#depthButton:disabled{background:#382e1a;color:var(--gold)}
+#depthPanel{width:min(370px,94vw)}
+#depthPanel p{font-size:12px;color:var(--dim);line-height:1.6}
+#depthRows table{width:100%;font-variant-numeric:tabular-nums}
+#depthRows td,#depthRows th{text-align:right;padding:6px 12px}
+#depthRows td:first-child,#depthRows th:first-child{text-align:left}
+#depthRows tr:nth-child(5) td{border-bottom:2px solid var(--line)}
+@media(max-width:1450px){.ticker:has(#depthButton:not([hidden])) #quotes{display:none}}
 #market{max-width:52%}
 #pairs{gap:10px;flex-wrap:wrap;margin:10px 0}
 #pairs span{color:var(--dim);font-size:13px}
