@@ -11,11 +11,12 @@ import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import astuple
 from http.client import HTTPConnection,HTTPException
-from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 import uuid
 
+from browser_lifetime import BrowserServer, SCRIPT, with_tracker
 from core.structure import analyze
 from core.labels import tag_lab
 import feeds
@@ -377,12 +378,15 @@ def dispatch(route,body):
 
 class Handler(BaseHTTPRequestHandler):
     def send_body(self,content,mime="application/json; charset=utf-8",status=200):
+        if mime.startswith("text/html"):
+            content=with_tracker(content)
         self.send_response(status)
         self.send_header("Content-Type",mime)
         self.send_header("Content-Length",str(len(content)))
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Content-Type-Options","nosniff")
-        self.send_header("Content-Security-Policy","default-src 'self'; connect-src 'self' wss://data-stream.binance.vision; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+        port=self.server.server_port
+        self.send_header("Content-Security-Policy",f"default-src 'self'; connect-src 'self' ws://127.0.0.1:{port} ws://localhost:{port} wss://data-stream.binance.vision; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
         self.end_headers()
         self.wfile.write(content)
 
@@ -395,6 +399,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path=urlsplit(self.path).path
+        if path=="/_page.js" and self.valid():
+            self.send_body(SCRIPT,"text/javascript; charset=utf-8")
+            return
+        if path=="/_page":
+            self.server.track(self)
+            return
         if path=="/api/instance" and self.valid():
             self.send_body(INSTANCE.encode(),"text/plain")
             return
@@ -456,9 +466,12 @@ def same_instance(port):
         conn.close()
 
 
-class LocalServer(ThreadingHTTPServer):
+class LocalServer(BrowserServer):
     # On Windows address reuse can leave two listeners serving different builds.
     allow_reuse_address=os.name!="nt"
+
+    def busy(self):
+        return ashare.syncing()
 
 
 def main():
@@ -482,11 +495,11 @@ def main():
             return
         server=LocalServer(("127.0.0.1",0),Handler)
     url=f"http://127.0.0.1:{server.server_port}/"
-    print("ChanDesk  "+url+"   Ctrl+C to stop",flush=True)
+    print("ChanDesk  "+url+"   关闭最后一个网页约 2 秒后自动停止，也可按 Ctrl+C 退出。",flush=True)
     if not args.no_browser:
         webbrowser.open(url)
     try:
-        server.serve_forever()
+        server.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:
         pass
     finally:

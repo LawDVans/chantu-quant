@@ -27,13 +27,15 @@ def reader():
 
 def loader():
     vendor=str(feeds.BASE/".local"/"ashare_lib")
-    if vendor not in sys.path:
+    # Older installations used a shared --target folder. Never shadow the
+    # wheel selected for the project's own virtual environment with it.
+    if sys.prefix == sys.base_prefix and vendor not in sys.path:
         sys.path.insert(0,vendor)
     try:
         import duckdb
         return duckdb
     except ImportError:
-        raise ValueError("请先双击「安装A股导入组件.cmd」安装 DuckDB") from None
+        raise ValueError("请先关闭缠图，再双击「安装部署.bat」安装或修复 DuckDB") from None
 
 def packed(value):
     return zlib.compress(json.dumps(value,separators=(",",":"),allow_nan=False).encode(),2)
@@ -79,6 +81,10 @@ def manifest():
         if not path().exists():
             return {},{}
         return _manifest(str(path()),path().stat().st_mtime_ns)
+
+def syncing():
+    with _lock:
+        return _job["running"]
 
 def status():
     with _lock:
